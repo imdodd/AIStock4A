@@ -121,6 +121,7 @@ def _from_chart_cache(code: str) -> list[dict]:
     dates = d.get("dates") or []
     bars = d.get("bars") or []
     vols = d.get("volumes") or []
+    turns = d.get("turnover") or []
     out = []
     for i, dt in enumerate(dates):
         if i >= len(bars):
@@ -137,6 +138,7 @@ def _from_chart_cache(code: str) -> list[dict]:
         out.append({
             "date": str(dt), "open": o, "close": c, "low": lo, "high": hi,
             "volume": float(vols[i] or 0) if i < len(vols) else 0.0,
+            "turnover": float(turns[i]) if i < len(turns) and turns[i] is not None else None,
         })
     out.sort(key=lambda x: x["date"])
     return out
@@ -194,16 +196,58 @@ def _fetch_long(code: str) -> list[dict] | None:
             bars = _from_nodes(b)
             for x in bars:                      # 统一成「手」，与腾讯源口径一致
                 x["volume"] = (x.get("volume") or 0) / 100
+            _fill_turnover(code, bars)
             return bars
     except Exception:
         pass
     try:
         b = (_tx.TencentSource().fetch_kline([code], 640) or {}).get(code)
         if b and len(b) > MIN_BARS:
-            return _from_nodes(b)
+            bars = _from_nodes(b)
+            _fill_turnover(code, bars)
+            return bars
     except Exception:
         pass
     return None
+
+
+_FILLED_TURNOVER: dict[str, float] = {}
+_FILL_LOCK = threading.Lock()
+
+
+def _fill_turnover(code: str, bars: list[dict]) -> None:
+    """补日 K 换手率，供周/月/年 K 的 tooltip 显示（原地改 + 写回缓存）。
+
+    三级日 K 源（批量库 / extra / 图表缓存）都可能没有换手率；只有东财 f61 有，
+    一次取 640 根。补到后写回 extra 缓存，下次直接读到带换手率的版本，不再请求。
+    带 10 分钟冷却，失败不会反复撞东财；整段失败静默，不影响周期 K 出图。
+
+    注意：_load_day 选的是根数最多的一路，而 extra 本身就是候选之一，
+    故这里写回的根数不会少于现有缓存，不会缩短历史。
+    """
+    if not bars or not code:
+        return
+    try:
+        from jobs.backfill_turnover import _is_index, fill_bars
+        if _is_index(code):
+            return
+    except Exception:
+        return
+    have = sum(1 for b in bars if b.get("turnover") is not None)
+    if have >= len(bars) * 0.5:      # 过半已有就不请求
+        return
+    import time
+    now = time.time()
+    with _FILL_LOCK:
+        if now - _FILLED_TURNOVER.get(code, 0) < RETRY_COOLDOWN:
+            return
+        _FILLED_TURNOVER[code] = now
+    try:
+        n = fill_bars(code, bars, days=640)
+    except Exception:
+        n = 0
+    if n > 0:
+        _save_extra(code, bars)      # 回填缓存，后续不再请求东财
 
 
 def _ensure_long(code: str) -> list[dict] | None:
@@ -249,6 +293,8 @@ def _load_day(code: str) -> tuple[list[dict] | None, str]:
         long_bars = _ensure_long(code)
         if long_bars and len(long_bars) > len(bars):
             bars, source = long_bars, "在线补齐的历史日K"
+    if bars and len(bars) >= MIN_BARS:
+        _fill_turnover(code, bars)   # 兜底：旧缓存无换手率时补一次并写回
     return (bars, source) if bars and len(bars) >= MIN_BARS else (None, source)
 
 
@@ -299,6 +345,10 @@ def aggregate(bars: list[dict], period: str) -> list[dict]:
             "high": max(b["high"] for b in g),
             "low": min(b["low"] for b in g),
             "volume": sum(b.get("volume") or 0 for b in g),
+            # 周期换手率 = 周期内各日换手率之和（有缺失就只对已有的求和）。
+            # 周/月K上它能反映这段时间的累计换手强度，不是"最后一天的值"。
+            "turnover": (round(sum(b["turnover"] for b in g if b.get("turnover") is not None), 2)
+                         if any(b.get("turnover") is not None for b in g) else None),
         })
     return out
 
@@ -347,6 +397,7 @@ def build(code: str, period: str, name: str | None = None) -> dict | None:
         "dates": [b["date"] for b in agg],
         "bars": [[b["open"], b["close"], b["low"], b["high"]] for b in agg],
         "volumes": [round(b["volume"]) for b in agg],
+        "turnover": [b.get("turnover") for b in agg],
         "ma30": ma_out["ma30"], "ma60": ma_out["ma60"],
         "ma120": ma_out["ma120"], "ma250": ma_out["ma250"],
         "pivot_line": [None] * len(agg),

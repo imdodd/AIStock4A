@@ -176,6 +176,28 @@ class JobState:
                 "AND status='ok'", (self.owner, job_type, trade_date)).fetchone()
         return bool(r)
 
+    def failed_recently(self, job_type: str, trade_date: str,
+                        window: int = 1800) -> bool:
+        """当天该任务刚失败过（finished_at 在 window 秒内）→ 自动补跑先别急。
+
+        上游 IP 风控时，EOD 一轮要撞十几次东财；watchdog 若因「没成功」就
+        反复 catchup，等于把熔断一次次续期（2026-12-01 实证）。失败后给一段
+        冷静期，让上一轮的熔断/网络先恢复；人工触发走 reset_run 不受此限。
+        """
+        from datetime import datetime
+        with self._lock:
+            r = self.conn.execute(
+                "SELECT status, finished_at FROM job_runs "
+                "WHERE owner=? AND job_type=? AND trade_date=?",
+                (self.owner, job_type, trade_date)).fetchone()
+        if not r or r["status"] != "error" or not r["finished_at"]:
+            return False
+        try:
+            age = (datetime.now() - datetime.fromisoformat(r["finished_at"])).total_seconds()
+        except (TypeError, ValueError):
+            return False
+        return 0 <= age < int(window)
+
     def last_success(self, job_type: str) -> str | None:
         with self._lock:
             r = self.conn.execute(

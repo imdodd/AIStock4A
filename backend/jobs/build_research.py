@@ -1,9 +1,12 @@
 """盘后生成个股研究档案：常驻池全量 + 重大公告巡检 + 其余按需。
 
-口径（用户 2026-11-10 确认）：
-    常驻  持仓全量 + 关注池买点按质量分 Top 20，每天自动检查、缺失/过期/证据变化才生成；
-    按需  关注池其余 60 只不预生成，页面点开时走 /api/research/{code}/refresh 后台生成；
-    重建  重大公告指纹变化、财报期/机构目标价变化、30 天 TTL，任一命中即重建。
+口径（2026-12-01 增量策略，用户确认）：
+    常驻  持仓全量 + 关注池买点按质量分 Top 20，满 3 天才全量刷新一次；
+          期间只有当日涨跌 >=8% / 换手 >=20% / 重大公告指纹变化才提前重建；
+    按需  关注池其余不预生成，页面点开时走 /api/research/{code}/refresh 后台生成；
+    巡检  全量已有档案只做本地 30 天 TTL 扫描 + 公告指纹批量粗筛，
+          不再做完整证据 hash 检查（研报列表/目标价每日滚动会误判重建）；
+    重建  30 天 TTL、公告指纹变化、常驻池 3 天到期、当日异动、手动 --force。
 
 用法（在 server/ 目录下）：
     python -m jobs.build_research                 # 常驻池 + 重大公告巡检
@@ -78,7 +81,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", type=str, default="", help="只处理指定代码")
     ap.add_argument("--top", type=int, default=20, help="关注池常驻只数")
     ap.add_argument("--force", action="store_true", help="常驻池全部强制重建")
-    ap.add_argument("--full-check", action="store_true", help="对全部已有档案做完整证据检查")
+    ap.add_argument("--full-check", action="store_true", help="巡检改为逐只公告精查（不再做完整证据 hash 检查）")
     # 并发从 4 降到 2：EOD 15:30 后常驻池 + 巡检会集中打东财公告/F10 接口，
     # 并发过高是盘后突发限流的主因之一。降并发 + 巡检间隔把尖峰摊平。
     ap.add_argument("--workers", type=int, default=2, help="并发数（默认 2，抑制东财突发）")
@@ -113,67 +116,90 @@ def main(argv=None) -> int:
         except Exception as e:
             return code, {"code": code, "error": f"{type(e).__name__}: {e}"}
 
+    # LLM 402（余额不足）快速熔断：密钥有效但账户欠费时，每只票都会白跑一次
+    # 模型调用再失败，26 只 + 巡检能把 EOD 拖到几小时，进而触发调度超时、
+    # 留下抓数的孤儿进程把东财熔断反复续期。连续 N 次 402 就判定通道不可用，
+    # 剩余目标直接跳过，让 EOD 正常收尾（人工充值后再跑本任务即可补）。
+    llm_down = False
+    quota_hits = 0
+
+    def _quota_exceeded(err: str) -> bool:
+        return ("402" in err or "Payment Required" in err
+                or "Insufficient Balance" in err or "insufficient_balance" in err)
+
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
         fs = [pool.submit(run_one, c, "resident", a.force) for c in targets]
         for fut in as_completed(fs):
             code, r = fut.result()
             done += 1
+            err = r.get("error") or ""
+            if _quota_exceeded(err):
+                quota_hits += 1
+                if quota_hits >= 3 and not llm_down:
+                    llm_down = True
+                    log(f"  ! 模型通道连续 {quota_hits} 次 402（余额不足），"
+                        f"跳过剩余 {len(targets) - done} 只的 LLM 生成")
+            if llm_down and quota_hits:
+                r = {**r, "skipped": "模型通道 402 余额不足，本轮跳过"}
+                err = ""
             results.append(r)
-            if r.get("error"):
-                log(f"  [{done}/{len(targets)}] ✗ {code} {r['error']}")
+            if err:
+                log(f"  [{done}/{len(targets)}] ✗ {code} {err}")
             elif r.get("skipped"):
                 log(f"  [{done}/{len(targets)}] ○ {code} {r['skipped']}")
             else:
                 log(f"  [{done}/{len(targets)}] ✓ {code} {r.get('mode')} · "
                     f"{r.get('valuation')} · {r.get('generated_at')}")
 
-    # 重大公告巡检：所有已有档案（含已掉出关注池的），只打一次公告接口；
-    # 命中变化或 --full-check 时走完整证据检查，重建不占日配额。
+    # 重大公告巡检：所有已有档案（含已掉出关注池的），按增量口径只重建真正变化的。
+    #
+    # 2026-12-01 去掉原来的「周一 / --full-check 完整证据 hash 检查」：
+    #   _stable_hash 掺了研报列表、机构目标价、同业分位这些每日滚动字段，
+    #   82 只里有 44 只天天被判需要重建，是 LLM 费用失控主因。
+    # 新口径只有两类重建：① 30 天 TTL 到期（本地 meta 判定，零网络）；
+    # ② 重大公告指纹变化（批量粗筛 + 逐只精查）。财报 / 目标价的自然更新
+    #   交给常驻池「3 天一次全量刷新」覆盖，不必每天对全量档案重复打模型。
     inspected = rebuilt = 0
     if not a.no_inspect and not a.only:
         existing = [c for c in research.existing_codes() if c not in set(targets)]
-        weekly = datetime.now().weekday() == 0
-        full = a.full_check or weekly
-        # 2026-11-27：先用批量公告接口粗筛，只对「可能有新公告」的票做 F10 精查。
-        # 85 只巡检从 85 次 F10 降到 1~5 次批量 + 少数几次精查。
-        # 周一/--full-check 要查财报与目标价变化，与公告无关，仍走全量。
-        # 周一/--full-check 要查财报与目标价变化，与公告无关，仍走全量。
+        # ① 纯本地 TTL 扫描：对全部已有档案判定，不联网、不调模型
+        todo = [c for c in existing if research.ttl_expired(c)]
+        # ② 公告指纹：批量粗筛，只对「可能有新公告」的票做 F10 精查
+        #    --full-check / --no-batch 保留逐只模式，但不再做完整证据 hash 检查
         if not existing:
             hot: dict[str, str] = {}
-        elif a.no_batch or full:
+        elif a.no_batch or a.full_check:
             hot = {c: "?" for c in existing}
         else:
             hot = research.major_hot(existing)
         log(f"[研究档案] 巡检已有档案 {len(existing)} 只"
-            f"（{'完整证据检查' if full else '重大公告指纹'}）"
-            + ("· 逐只模式" if (a.no_batch or full) else f"· 批量粗筛命中 {len(hot)} 只需精查"))
-        todo = []
+            f"（TTL 到期 {len(todo)} · 公告指纹粗筛命中 {len(hot)}）"
+            + ("· 逐只模式" if (a.no_batch or a.full_check) else ""))
         for i, c in enumerate(existing):
-            if c not in hot:
+            if c not in hot or c in todo:
                 continue
             if i and a.inspect_gap > 0:
                 time.sleep(a.inspect_gap)   # 摊平连续 F10 请求，避免瞬间突发触发限流
             inspected += 1
             hit = research.major_changed(c)
-            if not hit and not full:
-                # 精查过且指纹没变 → 记住「已看到哪天」，明天不再重复精查
+            # 精查过且指纹没变 → 记住「已看到哪天」，明天不再重复精查
+            if not hit:
                 research.mark_notice_seen(c, hot.get(c) or "")
-            if not hit and full:
-                try:
-                    need, _ = research.needs_refresh(c, research.evidence(c))
-                    hit = need
-                except Exception as e:
-                    log(f"  ! {c} 完整检查失败：{e}")
             if hit:
                 todo.append(c)
-        with ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
-            fs = [pool.submit(run_one, c, "maintenance", True) for c in todo]
-            for fut in as_completed(fs):
-                code, r = fut.result()
-                if not r.get("error"):
-                    rebuilt += 1
-                log(f"  ↻ {code} 重建：{r.get('mode') or r.get('error')}")
+        if llm_down:
+            log(f"  ○ 模型通道 402，跳过 {len(todo)} 只档案重建（公告指纹仍照常记录）")
+            for c in todo:
+                research.mark_notice_seen(c, hot.get(c) or "")
+        else:
+            with ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
+                fs = [pool.submit(run_one, c, "maintenance", True) for c in todo]
+                for fut in as_completed(fs):
+                    code, r = fut.result()
+                    if not r.get("error"):
+                        rebuilt += 1
+                    log(f"  ↻ {code} 重建：{r.get('mode') or r.get('error')}")
 
     ok = sum(1 for r in results if not r.get("error") and not r.get("skipped"))
     skip = sum(1 for r in results if r.get("skipped"))

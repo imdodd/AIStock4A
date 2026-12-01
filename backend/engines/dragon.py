@@ -41,8 +41,10 @@ DRAGON_DIR = Path(DATA_DIR) / "dragon"
 RAW_DIR = Path(DATA_DIR) / "raw"
 SENTIMENT_FILE = RAW_DIR / "sentiment.json"
 
-# 四支柱每项满分 25，总分 100。确认龙门槛 68 且必须晋级。
-CONFIRM_MIN = 68
+# 四支柱每项满分 25，总分 100。确认龙门槛 65 且必须晋级。
+# 阈值由 11 月回测定标：>60 组次日涨停率 49.1%（26/53），约为全池基线 24% 的 2.3 倍，
+# 且样本量充足；68/70 命中率虽高但样本仅 9/2 只，不稳。详见 .tmp/backtest_dragon.py。
+CONFIRM_MIN = 65
 # 情绪档阈值：updown_ratio 涨跌家数比、limit_up 涨停家数、limit_down 跌停家数
 ICE_UPDOWN = 0.35
 ICE_LIMIT_UP = 12
@@ -264,6 +266,17 @@ def score_one(item: dict, *, zt_today: dict | None = None,
     算高度分，没晋级则保留池子日高度。此前固定用池子日 lbc，导致晋级股
     高度被系统性低估（如 3→4 板仍按 3 板给 18 分，差 4 分卡在 68 门槛）。
     """
+    # 闸门二验证时，盘口字段必须取验证日涨停池：建池快照里的 fbt/zbc/fund
+    # 是池子日（T）的，直接拿来给 T+1 的晋级股打分，就会变成"高度用 T+1、
+    # 强度用 T"的跨日混合（拓维 26 日 fbt=13:18/zbc=5，27 日实际 09:33/zbc=2）。
+    # zt_today 里取不到的票（当天没涨停）才回退建池快照。注意 lbc 不在这里覆盖：
+    # 它有 effective_lbc 的独立口径（晋级取 max(T,T+1)），不能混进来。
+    z = (zt_today or {}).get(item.get("code")) or {}
+    for k in ("zbc", "fbt", "lbt", "fund", "hybk"):
+        v = z.get(k)
+        if v is not None and v != "":
+            item = {**item, k: v}
+
     raw_lbc = int(_num(item.get("lbc")) or 0)
     lbc = int(effective_lbc) if effective_lbc is not None else raw_lbc
     zbc = int(_num(item.get("zbc")) or 0)
@@ -420,13 +433,16 @@ def score_one(item: dict, *, zt_today: dict | None = None,
     parts = {"height": height, "strength": strength,
              "drive": drive, "money": money}
     total = sum(parts.values())
+    # metrics 字段语义：main_net 是个股主力净流入(flow.main_net)，
+    # sector_main_net 才是板块主力净流入(rank.zljlr，参与带动维打分)。
+    # 旧版把板块资金写成 main_net，容易在核对资金时误读，打分计算本身不受影响。
     return {"parts": parts, "total": total, "reasons": reasons[:6],
             "detail": detail,
             "metrics": {"lbc": lbc, "zbc": zbc, "fbt": item.get("fbt"),
                         "seal_ratio": round(seal_ratio, 3) if seal_ratio else None,
                         "theme_limits": n_limit,
-                        "main_net": main_net, "net_buy": net_buy,
-                        "turnover": turnover}}
+                        "sector_main_net": main_net, "main_net": mnet,
+                        "net_buy": net_buy, "turnover": turnover}}
 
 
 def _theme_limit_map(pool: dict) -> dict[str, int]:
@@ -484,12 +500,22 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
     # 验证前用腾讯批量补一次（1 次请求，零东财），只认验证当日行情。
     _attach_quotes(pool.get("items") or [], only_date=trade_date)
     sent = sentiment_state()
-    theme_limits = _theme_limit_map(pool)
+    # 题材统计必须按验证日（T+1）涨停池，不能用建池快照（T）：
+    # "同题材涨停 N 只"说的是当天联动，数昨天的票会把板块强度算错。
+    # 27 日拓维所属软件开发实际 14 只涨停，26 日池子口径只数出 1 只。
+    pool_by_code = {it.get("code"): it for it in pool.get("items") or []}
+    zt_items: list[dict] = []
+    for c, z in (zt_now or {}).items():
+        row = {"code": c, **z}
+        if not row.get("name") and pool_by_code.get(c):
+            row["name"] = pool_by_code[c].get("name")
+        zt_items.append(row)
+    theme_limits = _theme_limit_map({"items": zt_items})
     rank = _sector_rank()
     # 同题材涨停名单：按题材分组，供前端「板块联动」渲染成可点击列表。
     # 只取涨停（lbc>=1），与 _theme_limit_map 的口径一致；排除自己由前端处理。
     theme_peers_map: dict[str, list[dict]] = {}
-    for it in pool.get("items") or []:
+    for it in zt_items:
         theme = it.get("hybk") or it.get("industry")
         if not theme or (_num(it.get("lbc")) or 0) < 1:
             continue
@@ -581,7 +607,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
         "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "sentiment": sent,
         "confirm_min": CONFIRM_MIN,
-        "rule": "晋级+四支柱≥68 且非冰点 → 确认龙；晋级但<68 → 晋级未确认；"
+        "rule": "晋级+四支柱≥65 且非冰点 → 确认龙；晋级但<65 → 晋级未确认；"
                 "未晋级 → 退位龙保留观察；冰点 → 只观察",
         "counts": counts,
         "items": items,

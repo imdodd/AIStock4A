@@ -163,13 +163,24 @@ def _now() -> str:
 
 
 def _trip(why: str, seconds: float | None = None,
-          host: str = "push2his.eastmoney.com") -> None:
-    """上游不可用 → 交给 nethttp 的 host 级熔断（落盘跨进程共享）。
+          host: str = "push2his.eastmoney.com", family: str | None = None) -> None:
+    """上游不可用 → 交给 nethttp 的熔断（落盘跨进程共享）。
 
-    host 默认取 K 线域名；排行/资金流（push2）调用时显式传自己的域名，
-    这样「只封了 K 线」不会连带停掉资金流，反之亦然。
+    host/family 决定封哪一桶：kline、fflow、clist 各自独立，
+    这样「板块资金流偶发断连」不会把同域名的 5min K 线一起停掉
+    （2026-11-29 那次全池 pending 就是这个连坐造成的）。
     """
-    nethttp.trip(host, why, float(seconds if seconds is not None else BREAK_SECONDS))
+    nethttp.trip(host, why, float(seconds if seconds is not None else BREAK_SECONDS),
+                 family=family)
+
+
+def family_blocked(host: str, family: str) -> bool:
+    """只问某一个接口族是否在熔断期，供「要不要发这次请求」的前置判断用。"""
+    try:
+        left, _ = nethttp.blocked_key(host, family)
+        return left > 0
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def upstream_state() -> dict:
@@ -294,7 +305,8 @@ def ranking(refresh: bool = False) -> dict:
     if cached and not refresh and time.time() - t < 300:
         return cached
 
-    blocked = upstream_state()["blocked"]
+    # 前置判断只看 clist 这一桶：别的接口族被封不该停掉板块排行
+    blocked = family_blocked("push2.eastmoney.com", "clist")
     note = ""
 
     # 1) 东财
@@ -307,7 +319,7 @@ def ranking(refresh: bool = False) -> dict:
             _write_json(RANK_CACHE, {"saved_at": out["asof"], "source": "eastmoney", "rows": rows})
             return out
         except Exception as e:  # noqa: BLE001
-            _trip(f"东财 {type(e).__name__}: {e}", host="push2.eastmoney.com")
+            _trip(f"东财 clist {type(e).__name__}: {e}", host="push2.eastmoney.com", family="clist")
 
     # 2) 腾讯
     try:
@@ -465,7 +477,7 @@ def history(bk: str, days: int = 30) -> dict:
         return hit[1]
 
     cpath = os.path.join(HIST_CACHE_DIR, f"{bk}.json")
-    if not upstream_state()["blocked"]:
+    if not family_blocked("push2his.eastmoney.com", "fflow"):
         try:
             q = (f"?lmt={days}&klt=101&secid=90.{bk}&fields1=f1,f2,f3,f7"
                  f"&fields2=f51,f52,f53,f54,f55,f56,f57,f61,f62,f63")
@@ -496,7 +508,7 @@ def history(bk: str, days: int = 30) -> dict:
                 return out
             raise RuntimeError("fflow 返回空")
         except Exception as e:  # noqa: BLE001
-            _trip(f"东财 fflow {type(e).__name__}: {e}", host="push2his.eastmoney.com")
+            _trip(f"东财 fflow {type(e).__name__}: {e}", host="push2his.eastmoney.com", family="fflow")
 
     ck_obj = _read_json(cpath) or {}
     ck = ck_obj.get("data") or {}

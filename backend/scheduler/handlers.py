@@ -64,21 +64,70 @@ def work_items(cad: str | None = None, data_dir: str | None = None,
     return items
 
 
-def _subprocess(module: str, args: list[str], ctx: dict) -> dict:
-    """真实执行：另起进程跑现有 CLI，主服务不受影响。"""
-    cmd = [sys.executable, "-m", module, *args]
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """超时后杀掉整棵进程树——只杀直接子进程会留下继续抓数的孙进程。
+
+    jobs.eod 内部还会用 Popen 派生 fetch_sector_klines / research 等子任务，
+    subprocess.run 的 timeout 只 kill 直接子进程，孙进程会变孤儿继续跑几小时，
+    持续请求上游把熔断反复续期（2026-12-01 东财再次被掐的真因）。
+    这里创建独立进程组 + 平台原生树杀：Windows 用 taskkill /T /F，
+    POSIX 用 killpg，最后兜底 proc.kill()。
+    """
+    if proc.poll() is not None:
+        return
     try:
-        # nssm 服务的 stdout 可能是 GBK；强制子进程用 UTF-8，避免日志符号触发
-        # UnicodeEncodeError，也保证 job_runs.detail 里的中文证据不乱码。
-        env = dict(os.environ)
-        env["PYTHONIOENCODING"] = "utf-8"
-        r = subprocess.run(cmd, cwd=BACKEND, capture_output=True, text=True,
-                           timeout=int(ctx.get("timeout", 900)), encoding="utf-8",
-                           errors="replace", env=env)
-        return {"command": " ".join(cmd), "returncode": r.returncode,
-                "stdout_tail": (r.stdout or "")[-800:],
-                "stderr_tail": (r.stderr or "")[-400:]}
-    except Exception as e:                    # 超时 / 解释器异常都不许打断调度线程
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=15)
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:                          # noqa: BLE001  平台差异兜底
+        try:
+            proc.kill()
+        except Exception:                      # noqa: BLE001
+            pass
+
+
+def _subprocess(module: str, args: list[str], ctx: dict) -> dict:
+    """真实执行：另起独立进程组跑现有 CLI，超时连孙进程一起杀。"""
+    cmd = [sys.executable, "-m", module, *args]
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    timeout = int(ctx.get("timeout", 900))
+    # CREATE_NEW_PROCESS_GROUP(Windows) / start_new_session(POSIX)：
+    # 让整条子进程链自成一组，超时才能一次性清干净，不给孤儿留活口。
+    popen_kw: dict = {}
+    if os.name == "nt":
+        popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        popen_kw["start_new_session"] = True
+    try:
+        p = subprocess.Popen(cmd, cwd=BACKEND, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", env=env,
+                             **popen_kw)
+    except Exception as e:                     # 解释器/路径异常，不许打断调度线程
+        return {"command": " ".join(cmd), "error": f"{type(e).__name__}: {e}"}
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return {"command": " ".join(cmd), "returncode": p.returncode,
+                "stdout_tail": (out or "")[-800:],
+                "stderr_tail": (err or "")[-400:]}
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(p)
+        try:
+            out, err = p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            out, err = "", ""
+        return {"command": " ".join(cmd),
+                "error": f"TimeoutExpired: 超过 {timeout}s，已杀进程树（含孙进程）",
+                "returncode": p.returncode if p.returncode is not None else -9,
+                "stdout_tail": (out or "")[-800:],
+                "stderr_tail": (err or "")[-400:],
+                "timeout": True, "tree_killed": True}
+    except Exception as e:                     # noqa: BLE001
+        _kill_process_tree(p)
         return {"command": " ".join(cmd), "error": f"{type(e).__name__}: {e}"}
 
 
@@ -150,6 +199,21 @@ def h_eod(params: dict, ctx: dict) -> dict:
     # 首次或成分股缓存失效时更久；沿用 900 秒会把正在干活的子进程杀掉。
     result = _subprocess("jobs.eod", args, {**ctx, "timeout": int(
         params.get("timeout") or ctx.get("timeout") or 2700)})
+    if result.get("returncode") == 0:
+        # 国家队宽基 ETF 份额快照：搭 EOD 这班车，不新增调度、不新增时间点。
+        # 一次 clist 请求覆盖 8 只（份额 = 总市值 ÷ 收盘价），成本是每天 1 次。
+        # 失败必须吞掉——单张卡没数据不该让整条 EOD 管道算失败。
+        try:
+            from datasource import etfwatch
+            st = etfwatch.capture()
+            last = max(st.get("days") or {"": {}})
+            result["etf_national"] = {
+                "date": last or None,
+                "rows": len(((st.get("days") or {}).get(last) or {}).get("rows") or []),
+            }
+        except Exception as e:                # noqa: BLE001
+            result["etf_national"] = {"ok": False,
+                                      "reason": f"{type(e).__name__}: {e}"[:140]}
     if result.get("returncode") == 0 and _pregen_enabled(params):
         try:
             result["pregen"] = pregen_chain(params, ctx)
@@ -240,6 +304,24 @@ def h_dragon(params: dict, ctx: dict) -> dict:
                        {**ctx, "timeout": int(params.get("timeout") or 600)})
 
 
+def h_flow_radar(params: dict, ctx: dict) -> dict:
+    """板块资金雷达：按日聚合资金流 / 强势股 / 资讯催化，落盘一张因果表。
+
+    排在 EOD 与擒龙之后跑（15:55），此时板块资金快照已落定；
+    --offline 仅用于人工重建，定时任务一律走三级回落的线上模式。
+    """
+    g = _guard(ctx, "flow_radar", {})
+    if g:
+        return g
+    args = []
+    if params.get("offline"):
+        args.append("--offline")
+    if params.get("date"):
+        args += ["--date", str(params["date"])]
+    return _subprocess("jobs.flow_radar", args,
+                       {**ctx, "timeout": int(params.get("timeout") or 300)})
+
+
 def h_tracking_review(params: dict, ctx: dict) -> dict:
     """跟踪期产出：真的去跑 jobs.tracking_review，不再只回报工作集。
 
@@ -304,6 +386,7 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "pregen": h_pregen,
     "news_round": h_news_round,
     "dragon": h_dragon,
+    "flow_radar": h_flow_radar,
     "tracking_review": h_tracking_review,
     "weekly_review": h_weekly_review,
     "quarterly_review": h_quarterly_review,
@@ -358,6 +441,10 @@ FIXED_JOBS: tuple[dict, ...] = (
     {"id": "dragon_close", "job_type": "dragon", "cron": "45 14 * * 1-5",
      "params": {"mode": "intraday", "slot": "close"},
      "note": "擒龙盘中 14:45：腾讯快照查潜龙尾盘晋级/破板（零东财请求）"},
+    # 资金雷达排在 15:55：EOD 15:30、擒龙 15:45、事件巡检 15:50 之后，
+    # 避免多个 job 同时撞东财；读资金流排行自带磁盘兜底，失败不阻塞其它任务。
+    {"id": "flow_radar", "job_type": "flow_radar", "cron": "55 15 * * 1-5",
+     "params": {}, "note": "板块资金雷达：资金流+强势股+资讯催化 → 每日一张因果表"},
 )
 
 __all__ = ["JOB_HANDLERS", "FIXED_JOBS", "CAD_BUCKETS", "work_items"]

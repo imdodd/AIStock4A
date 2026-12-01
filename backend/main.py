@@ -23,6 +23,7 @@ ops_config.write_snapshot()
 
 import json
 import os
+import re
 import time as _time
 from datetime import datetime
 from typing import Any
@@ -432,6 +433,56 @@ def holdings_patch(code: str, body: HoldingPatch):
     if not row:
         raise HTTPException(404, f"{code} 不在持仓列表里")
     return {"code": 0, "data": dict(item=_holding_row(row), list=_holdings_view()), "meta": _meta()}
+
+
+class HoldingNoteIn(BaseModel):
+    text: str
+
+
+@app.get("/api/holdings/{code}/notes")
+def holding_notes_list(code: str):
+    """个股持仓理由时间轴（多版本，独立文件不污染持仓金额真源）"""
+    import holdnotes
+    norm = store.norm_code(code)
+    if not norm:
+        raise HTTPException(400, "代码格式不对")
+    return {"code": 0, "data": holdnotes.list_notes(norm), "meta": _meta()}
+
+
+@app.post("/api/holdings/{code}/notes")
+def holding_notes_add(code: str, body: HoldingNoteIn):
+    """新增一条持仓理由（追加到时间轴末尾）"""
+    import holdnotes
+    norm = store.norm_code(code)
+    if not norm:
+        raise HTTPException(400, "代码格式不对")
+    try:
+        items = holdnotes.add(norm, body.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"code": 0, "data": items, "meta": _meta()}
+
+
+@app.put("/api/holdings/{code}/notes/{note_id}")
+def holding_notes_update(code: str, note_id: str, body: HoldingNoteIn):
+    """编辑一条持仓理由（保留创建时间，更新修改时间）"""
+    import holdnotes
+    norm = store.norm_code(code)
+    items = holdnotes.update(norm, note_id, body.text)
+    if items is None:
+        raise HTTPException(404, "找不到该条持仓理由")
+    return {"code": 0, "data": items, "meta": _meta()}
+
+
+@app.delete("/api/holdings/{code}/notes/{note_id}")
+def holding_notes_delete(code: str, note_id: str):
+    """删除一条持仓理由"""
+    import holdnotes
+    norm = store.norm_code(code)
+    items = holdnotes.remove(norm, note_id)
+    if items is None:
+        raise HTTPException(404, "找不到该条持仓理由")
+    return {"code": 0, "data": items, "meta": _meta()}
 
 
 @app.delete("/api/holdings/{code}")
@@ -880,6 +931,9 @@ def _chart_data(code: str, refresh: bool = False) -> dict | None:
         if d:
             market_date = (_load("market.json") or {}).get("date")
             if not market_date or (d.get("dates") and d["dates"][-1] >= market_date):
+                # 老缓存没有 turnover 字段时补一次（补到即写回，下次不再请求）
+                if not str(code).lower().startswith("pt"):
+                    _ensure_turnover(code, d)
                 return d
     return _build_chart(code)
 
@@ -952,13 +1006,97 @@ def _holdings_view() -> list[dict]:
     return rows
 
 
+def _attach_turnover(code: str, bars: list[dict]) -> None:
+    """给现场抓来的日 K 补换手率；失败静默，绝不影响出图。"""
+    try:
+        from jobs.backfill_turnover import fill_bars
+        fill_bars(code, bars)
+    except Exception:
+        pass
+
+
+_TURNOVER_TRY: dict[str, float] = {}       # code → 上次尝试时间戳（失败也记，防反复撞东财）
+_TURNOVER_COOLDOWN = 600                   # 秒
+
+
+def _write_chart(code: str, d: dict) -> None:
+    """原子写回图表缓存（失败静默：缓存写不进去不该影响这次出图）。"""
+    try:
+        os.makedirs(CHARTS, exist_ok=True)
+        p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, p)
+    except Exception as e:
+        print(f"[chart] {code} 缓存写回失败：{type(e).__name__}: {e}")
+
+
+def _has_turnover(d: dict) -> bool:
+    """缓存里的换手率是否可用：长度对齐 + 最近 5 根有值。"""
+    dates = d.get("dates") or []
+    tr = d.get("turnover") or []
+    if not dates or len(tr) != len(dates):
+        return False
+    return any(x is not None for x in tr[-5:])
+
+
+def _ensure_turnover(code: str, d: dict) -> None:
+    """缓存 payload 缺换手率时自愈一次，补到就写回缓存。
+
+    turnover 字段是后加的，早期生成的 charts/*.json 没有这一项，
+    前端 tooltip 于是整块不显示「换手」。这里按 dates/bars 反解出日 K，
+    交给 backfill_turnover.fill_bars 取东财 f61（只填空缺），成功后
+    补进 payload 并原子写回缓存，下次直接命中，不再请求。
+
+    失败静默且带 10 分钟冷却：换手率是增强项，绝不能拖慢或打断出图；
+    指数/板块（pt、sh000、sz399）由 fill_bars 内部直接跳过。
+    """
+    if _has_turnover(d):
+        return
+    now = _time.time()
+    if now - _TURNOVER_TRY.get(code, 0) < _TURNOVER_COOLDOWN:
+        return
+    _TURNOVER_TRY[code] = now
+    dates = d.get("dates") or []
+    bars = d.get("bars") or []
+    vols = d.get("volumes") or []
+    old = d.get("turnover") or []
+    rows = []
+    for i, dt in enumerate(dates):
+        if i >= len(bars):
+            break
+        b = bars[i]
+        if not isinstance(b, (list, tuple)) or len(b) < 4:
+            continue
+        rows.append({"date": dt, "open": b[0], "close": b[1], "low": b[2], "high": b[3],
+                     "volume": vols[i] if i < len(vols) else 0,
+                     "turnover": old[i] if i < len(old) else None})
+    if not rows:
+        return
+    try:
+        from jobs.backfill_turnover import fill_bars
+        added = fill_bars(code, rows, days=max(260, len(rows)))
+    except Exception:
+        return
+    if not added:
+        return
+    m = {r["date"]: r.get("turnover") for r in rows}
+    d["turnover"] = [m.get(dt) if m.get(dt) is not None
+                     else (old[i] if i < len(old) else None)
+                     for i, dt in enumerate(dates)]
+    _write_chart(code, d)
+    print(f"[chart] {code} 补换手率 {added} 根")
+
+
 def _build_chart(code: str) -> dict | None:
-    """现场抓 K 线 → 算阶段 → 产出图表 payload，并写缓存"""
+    """现场抓 K 线 → 补换手率 → 算阶段 → 产出图表 payload，并写缓存"""
     try:
         safe_slug(code, "股票代码")     # 写缓存文件名同样要过穿越校验
         bars = _src().fetch_kline([code], limit=420).get(code)
         if not bars:
             return None
+        _attach_turnover(code, bars)
         rows = bars
         bench = _bench()
         series = compute_series(rows, bench, keep=len(rows))
@@ -970,9 +1108,7 @@ def _build_chart(code: str) -> dict | None:
             # 从成分股快照里补名字（一次扫描所有行业索引太重，只查已缓存的行业文件）
             name = _find_member_name(code) or code
         d = chart_payload(code, name, rows, series, pivots, sigs)
-        os.makedirs(CHARTS, exist_ok=True)
-        with open(os.path.join(CHARTS, f"{code}.json"), "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
+        _write_chart(code, d)
         return d
     except Exception as e:  # 网络异常不应该把整个接口打成 500
         print(f"[chart] {code} 现场生成失败：{e}")
@@ -1189,8 +1325,50 @@ def market_flow_history(bk: str, days: int = 30):
     return {"code": 0, "data": d, "meta": _meta()}
 
 
-_FLOW_SECTOR: dict[str, tuple[float, dict]] = {}
+_ETF_NAT: dict[str, tuple[float, dict]] = {}
 
+
+@app.get("/api/market/etf-national")
+def market_etf_national():
+    """国家队资金跟踪：8 只宽基 ETF 的份额反推 + 净申购 + 疑似信号。
+
+    份额口径而不是主力净流入：一篮子股票换 ETF 的套利会把 f62 推得很高而份额
+    不动，只有一级申赎能改变份额。代价是没有任何官方日频披露，「谁的钱」无从
+    确认，所以接口里所有判读都是「疑似」。
+
+    请求预算：日常一天 1 次（挂在 EOD 成功分支），本接口只读本地 JSON；只有
+    「工作日 15:05 之后且当天还没有记录」才会补抓一次，同一天最多 3 次。
+    """
+    import time as _t
+    from datasource.etfwatch import ensure_today
+    now = _t.time()
+    hit = _ETF_NAT.get("data"), _ETF_NAT.get("t") or 0.0
+    if hit[0] and now - hit[1] < 120:
+        return {"code": 0, "data": hit[0], "meta": _meta()}
+    d = ensure_today()
+    _ETF_NAT.update({"data": d, "t": now})
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
+@app.get("/api/market/etf-national/raw")
+def market_etf_national_raw(days: int = 30):
+    """原始记录（按日、按份额），排查「某天数字为什么跳」用。"""
+    from datasource.etfwatch import POOL, _load
+    st = _load()
+    ds = sorted((st.get("days") or {}).keys())[-max(1, min(int(days or 30), 120)):]
+    return {"code": 0, "data": {
+        "pool": [{"code": p["code"], "name": p["name"], "mgr": p["mgr"], "idx": p["idx"]}
+                 for p in POOL],
+        "days": [{"date": d, "src": (st["days"][d] or {}).get("src"),
+                  "draft": (st["days"][d] or {}).get("draft"),
+                  "quote_clock": (st["days"][d] or {}).get("quote_clock"),
+                  "rows": (st["days"][d] or {}).get("rows") or []} for d in ds],
+        "updated_at": st.get("updated_at"), "last_try": st.get("last_try"),
+        "backfill": st.get("backfill"),
+    }, "meta": _meta()}
+
+
+_FLOW_SECTOR: dict[str, tuple[float, dict]] = {}
 
 @app.get("/api/market/flow/sector")
 def market_flow_sector(bk: str):
@@ -1375,6 +1553,182 @@ def dragon(date: str | None = None, refresh: int = 0):
     return {"code": 0, "data": dg.current(date), "meta": _meta()}
 
 
+@app.get("/api/dragon/tomorrow")
+def dragon_tomorrow(date: str | None = None, build: int = 0):
+    """首板低吸 · 明日关注池：从当日涨停池筛首板、剔一字/秒板/ST/北交所。
+
+    只读 watchlist-{date}.json（由盘后 job 生成），零网络。
+    build=1 时现场从涨停池缓存派生一次（不额外请求东财，涨停池本身已缓存）。
+    返回的是「视图」：items 只含手动剔除后还留着的票，另带 removed 供恢复。
+    """
+    import engine_watchlist as wl
+    if date:
+        safe_slug(date, "日期")
+    else:
+        # 不传日期 → 最近一个有内容的池子（周末不会落到空池上）
+        date = wl.default_date()
+    d = wl.view(date, build_pool=bool(build))
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
+@app.post("/api/dragon/tomorrow/remove")
+def dragon_tomorrow_remove(date: str | None = None, codes: str = "",
+                           action: str = "remove"):
+    """手动从关注池删票（或恢复）——只留符合自己规则的，减少无谓轮询与误盯。
+
+    删掉的票不再进 judge_all / live_scan，也就是说：
+      · 「刷新判定」不会再去拉它的东财 5min；
+      · 盘中盯盘每 30 秒那一轮不会扫它、腾讯快照也不会带它。
+    名单落在 watchlist-excl-{date}.json，被删的池子重建后依然保持删除，
+    因此不用担心「重建关注池又把删掉的票拉回来」。
+
+    action：remove（默认）/ restore / clear（把这一天删过的全恢复）。
+    codes 逗号分隔；clear 时忽略 codes。
+    """
+    import engine_watchlist as wl
+    if date:
+        safe_slug(date, "日期")
+    act = (action or "remove").strip().lower()
+    if act not in ("remove", "restore", "clear"):
+        raise HTTPException(400, f"action 只支持 remove / restore / clear：{action!r}")
+    day = date or wl.default_date()
+    if act == "clear":
+        lst = wl.load_excluded(day)
+        wl.set_excluded(day, lst, remove=False)
+    else:
+        lst = [c.strip().lower() for c in (codes or "").split(",") if c.strip()]
+        if not lst:
+            raise HTTPException(400, "codes 不能为空（多只用逗号分隔）")
+        for c in lst:
+            safe_slug(c, "股票代码")
+        wl.set_excluded(day, lst, remove=(act == "remove"))
+    return {"code": 0, "data": wl.view(day), "meta": _meta()}
+
+
+@app.post("/api/dragon/tomorrow/stage")
+def dragon_tomorrow_stage(date: str | None = None, codes: str = "", limit: int = 40):
+    """给还没有阶段徽标的票补算日K（走图表缓存 → 会落盘），只为列表能显示 S1~S4。
+
+    默认只补「缺的」，也可指定 codes 强制重算；limit 兜底防止一次抓太多（269 只那种
+    异常池子会点到一半）——补不完就再点一次，已补的下次不再计入。
+    """
+    import engine_watchlist as wl
+    if date:
+        safe_slug(date, "日期")
+    day = date or wl.default_date()
+    want = [c.strip().lower() for c in (codes or "").split(",") if c.strip()]
+    if not want:
+        want = wl.stage_missing(day)
+    lim = max(1, min(int(limit or 40), 120))
+    todo, skipped = want[:lim], want[lim:]
+    built, failed = [], []
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _one(c):
+            try:
+                d = _chart_data(c)
+                return c, bool(d and (d.get("last") or {}).get("stage"))
+            except Exception:
+                return c, False
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for c, ok in ex.map(_one, todo):
+                (built if ok else failed).append(c)
+        wl.drop_stage_cache(todo)
+    return {"code": 0, "data": {**wl.view(day),
+                                "stage_fill": {"asked": len(want), "built": len(built),
+                                               "failed": failed, "skipped": len(skipped)}},
+            "meta": _meta()}
+
+
+@app.get("/api/dragon/tomorrow/dates")
+def dragon_tomorrow_dates(limit: int = 20):
+    """明日关注池可回溯日期列表。"""
+    import engine_watchlist as wl
+    return {"code": 0, "data": wl.latest(min(max(limit, 1), 60)), "meta": _meta()}
+
+
+@app.get("/api/dragon/tomorrow/live")
+def dragon_tomorrow_live(date: str | None = None, as_of: str | None = None):
+    """盘中盯盘：给关注池跑当前时点判定，只回「可挂单 / 观察」，供前端自动轮询。
+
+    与 /verdict 的区别：结果不落盘（盘中每 30 秒会把复盘缓存覆盖成中间态）。
+    判定按 (T+1, 时点) 在内存缓存，10:00 后锁定时长 30 分钟、只刷现价，
+    所以一次轮询通常只有 1 个腾讯快照请求（60 只/次），不会打东财 5min。
+    """
+    import engine_watchlist as wl
+    if date:
+        safe_slug(date, "日期")
+    if as_of:
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", (as_of or "").strip())
+        if not m or not (0 <= int(m.group(1)) <= 23 and 0 <= int(m.group(2)) <= 59):
+            raise HTTPException(400, f"时点不合法：{as_of!r}（应为 HH:MM，如 10:00）")
+        as_of = f"{int(m.group(1)):02d}:{m.group(2)}"
+    try:
+        d = wl.live_scan(date, as_of)
+    except Exception as e:
+        raise HTTPException(502, f"盯盘扫描失败：{type(e).__name__}: {e}")
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
+@app.post("/api/dragon/tomorrow/verdict")
+def dragon_tomorrow_verdict(date: str | None = None, as_of: str = "10:00",
+                            refresh: int = 1, codes: str | None = None):
+    """批量给关注池里每只票打 T+1 的 10:00 承接标签（可挂单/追高/放弃…），落盘缓存。
+
+    逐只跑东财 5min，并发 6；结果写回 watchlist-{date}.json 的 `verdicts`，
+    列表接口之后零网络读取。codes 传逗号分隔的代码时只算这几只并 merge
+    （前端按 50 只分批调用，池子 200+ 只时能边算边看进度）。
+    T+1 还没到时不发请求，全部标 pending（等那天 10:00 后再点）。
+    """
+    import engine_watchlist as wl
+    if date:
+        safe_slug(date, "日期")
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", (as_of or "").strip())
+    if not m or not (0 <= int(m.group(1)) <= 23 and 0 <= int(m.group(2)) <= 59):
+        raise HTTPException(400, f"决策时点不合法：{as_of!r}（应为 HH:MM，如 10:00）")
+    as_of = f"{int(m.group(1)):02d}:{m.group(2)}"
+    code_list = [c.strip().lower() for c in (codes or "").split(",") if c.strip()]
+    for c in code_list:
+        safe_slug(c, "股票代码")
+    try:
+        d = wl.judge_all(date, as_of, bool(refresh), codes=code_list or None)
+    except Exception as e:
+        raise HTTPException(502, f"批量判定失败：{type(e).__name__}: {e}")
+    return {"code": 0, "data": {"date": d.get("date"), "t1": d.get("t1"),
+                               "verdicts": d.get("verdicts") or {},
+                               "verdict_meta": d.get("verdict_meta") or {}},
+            "meta": _meta()}
+
+
+@app.get("/api/m5/{code}")
+def m5_analyze(code: str, date: str | None = None, as_of: str | None = None):
+    """首板低吸 · 盘中 5min 承接判定。
+
+    取东财当日 5min K 线（30 秒缓存），算早盘涨幅/回撤/买盘量比，
+    按 10:00 时点做「可挂单 / 放弃 / 追高别碰 / 观察」三色（实为四档）判定。
+    as_of 可传 '09:35'/'10:30'/'15:00' 切换决策时点；默认 10:00。
+    date 不传取当日；传历史日走 5min 缓存（10 分钟进程内）。
+    """
+    from engine_m5 import analyze
+    code = code.lower()
+    if date:
+        safe_slug(date, "日期")
+    if as_of:
+        # as_of 只参与逻辑比较、不拼路径，不能用 safe_slug（'10:00' 的冒号会被挡成 400）。
+        # 这里按 HH:MM 校验并归一化，避免 '9:5' 这种形态和 K 线时间串比不出结果。
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", as_of.strip())
+        if not m or not (0 <= int(m.group(1)) <= 23 and 0 <= int(m.group(2)) <= 59):
+            raise HTTPException(400, f"决策时点不合法：{as_of!r}（应为 HH:MM，如 10:00）")
+        as_of = f"{int(m.group(1)):02d}:{m.group(2)}"
+    try:
+        d = analyze(code, date, as_of)
+    except Exception as e:
+        raise HTTPException(502, f"5min 承接判定失败：{type(e).__name__}: {e}")
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
 @app.get("/api/dragon/dates")
 def dragon_dates(limit: int = 20):
     """擒龙可回溯日期列表（含已验证 + 最新待验证池），零网络只读落盘。"""
@@ -1396,6 +1750,39 @@ def dragon_run(mode: str = "daily", date: str | None = None, slot: str = "close"
     ctx = {"dry_run": False, "trade_date": date}
     params = {"mode": mode, "slot": slot}
     return {"code": 0, "data": handlers.h_dragon(params, ctx), "meta": _meta()}
+
+
+@app.get("/api/flow-radar")
+def flow_radar(date: str | None = None, refresh: int = 0):
+    """板块资金雷达：资金流 → 强势股 → 理由，每日一张因果表。
+
+    默认读 data/radar/flow-radar-{date}.json（15:55 定时任务产出）；
+    refresh=1 时现算并落盘，失败仍返回已有结果，不让前端白屏。
+    """
+    from engines import flow_radar as fr
+    if date:
+        safe_slug(date, "日期")
+    if refresh:
+        try:
+            fr.build(date, live=True)
+        except Exception:
+            pass  # noqa: BLE001 手动刷新失败不影响读已有落盘
+    d = fr.load(date)
+    if not d:
+        raise HTTPException(404, f"暂无 {date or '任何日期'} 的资金雷达（15:55 定时任务尚未产出）")
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
+@app.post("/api/flow-radar/run")
+def flow_radar_run(date: str | None = None, offline: int = 0):
+    """手动触发板块资金雷达，返回子进程日志。offline=1 只读磁盘缓存。"""
+    from scheduler import handlers
+    if date:
+        safe_slug(date, "日期")
+    ctx = {"dry_run": False, "trade_date": date}
+    return {"code": 0,
+            "data": handlers.h_flow_radar({"date": date, "offline": bool(offline)}, ctx),
+            "meta": _meta()}
 
 
 @app.get("/api/ai/case/{code}")

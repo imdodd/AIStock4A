@@ -194,6 +194,10 @@ class Scheduler:
                 results.append({"ok": True, "skipped": "already_done",
                                 "job": j["id"], "key": day})
                 continue
+            if self.state.failed_recently(j["id"], day):
+                results.append({"ok": True, "skipped": "failed_cooldown",
+                                "job": j["id"], "key": day})
+                continue
             if day == today and not self._due_today(j["cron"], now):
                 results.append({"ok": True, "skipped": "not_due_yet",
                                 "job": j["id"], "key": day,
@@ -334,6 +338,8 @@ class Scheduler:
                 continue
             if self.state.has_success(j["id"], today):
                 continue
+            if self.state.failed_recently(j["id"], today):
+                continue                      # 刚失败过，冷静期内不让看门狗反复重跑
             todo.append(j["id"])
         if not todo:
             return []

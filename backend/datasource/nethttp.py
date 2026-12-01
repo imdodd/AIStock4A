@@ -110,6 +110,43 @@ def _host(url: str) -> str:
         return url
 
 
+# ---- 熔断分桶：按「域名 + 接口族」记，而不是整个域名 ----
+# 起因（2026-11-29 实测）：板块资金流 fflow 偶发 RemoteDisconnected（10 次里约 1 次），
+# 被记成 push2his.eastmoney.com 整域名熔断，于是同域名的 5min K 线一根都取不到，
+# 「明日关注」全池 pending。一个冷门接口抖一下不该让主力接口陪葬。
+# 注意：限速仍然按域名族合并（出口 IP 只有一个），只有熔断分桶——
+# 否则八个域名各 2/s 等于 16/s，那才是真被封的原因。
+_FAMILIES = (
+    ("kline", ("/kline/get",)),
+    ("fflow", ("/fflow/",)),
+    ("clist", ("/clist/get",)),
+    ("trends", ("/trends2/get", "/stock/trends")),
+    ("snapshot", ("/stock/get", "/ulist.np/get")),
+)
+
+
+def _family(url: str) -> str:
+    """URL → 接口族标签；认不出就返回空串（退回整域名熔断的老行为）。"""
+    try:
+        path = urlsplit(url).path or ""
+    except Exception:  # noqa: BLE001
+        return ""
+    for name, marks in _FAMILIES:
+        if any(m in path for m in marks):
+            return name
+    return ""
+
+
+def _key(url: str) -> str:
+    f = _family(url)
+    h = _host(url)
+    return f"{h}|{f}" if f else h
+
+
+def _host_of(key: str) -> str:
+    return key.split("|", 1)[0]
+
+
 # 限速分组：熔断按 host 记（粒度细，能只停一个域名），
 # 但限速必须按「同一个出口 IP 看到的域名族」合并。
 # 否则东财 8 个域名各配 2/s，风控看到的是 16/s —— 等于把配额放大 8 倍打出去，
@@ -167,22 +204,34 @@ def _write_disk() -> None:
         pass
 
 
-def trip(host: str, why: str, seconds: float) -> None:
-    """给某个 host 记一次熔断。取最大截止时间，短熔断不会缩短已被判的长熔断。"""
+def _trip_key(key: str, why: str, seconds: float) -> None:
+    """按熔断键记一次。取最大截止时间，短熔断不会缩短已被判的长熔断。"""
     with _LOCKS["break"]:
-        cur = _BREAKS.get(host) or {"until": 0.0, "hits": 0}
+        cur = _BREAKS.get(key) or {"until": 0.0, "hits": 0}
         until = max(float(cur.get("until") or 0), time.time() + seconds)
-        _BREAKS[host] = {"until": until, "why": str(why)[:160],
-                         "hits": int(cur.get("hits") or 0) + 1}
-        _STREAKS.pop(host, None)
+        _BREAKS[key] = {"until": until, "why": str(why)[:160],
+                        "hits": int(cur.get("hits") or 0) + 1}
+        _STREAKS.pop(key, None)
         _write_disk()
 
 
+def trip(host: str, why: str, seconds: float, family: str | None = None) -> None:
+    """给某个域名（可再细到接口族）记一次熔断。
+
+    family 给了就只封「域名|接口族」，别的接口照常走；
+    不给则退化为整域名熔断（老行为，也用于「整站都答不上来」的场合）。
+    """
+    _trip_key(f"{host}|{family}" if family else host, why, seconds)
+
+
 def clear(host: str | None = None) -> None:
+    """清熔断。传 host 时连它下面所有接口族的桶一起清。"""
     with _LOCKS["break"]:
         if host:
-            _BREAKS.pop(host, None)
-            _STREAKS.pop(host, None)
+            for k in [k for k in _BREAKS if _host_of(k) == host]:
+                _BREAKS.pop(k, None)
+            for k in [k for k in _STREAKS if _host_of(k) == host]:
+                _STREAKS.pop(k, None)
         else:
             _BREAKS.clear()
             _STREAKS.clear()
@@ -190,24 +239,49 @@ def clear(host: str | None = None) -> None:
 
 
 def blocked(url: str) -> tuple[float, str]:
-    """返回 (还需静默秒数, 原因)。0 表示可发请求。"""
+    """返回 (还需静默秒数, 原因)。0 表示可发请求。
+
+    先看「域名|接口族」这个桶，再看整域名级的记录（兼容 2026-11-29 之前的
+    老文件：那时只按域名记）。两者取较大的静默时间。
+    """
+    k = _key(url)
     h = _host(url)
     with _LOCKS["break"]:
         _sync_from_disk()
-        b = _BREAKS.get(h) or {}
-        left = float(b.get("until") or 0) - time.time()
-    return (left, str(b.get("why") or "")) if left > 0 else (0.0, "")
+        best = (0.0, "")
+        for key in ((k, h) if k != h else (k,)):
+            b = _BREAKS.get(key) or {}
+            left = float(b.get("until") or 0) - time.time()
+            if left > best[0]:
+                best = (left, str(b.get("why") or ""))
+    return best
 
 
-def _bump_streak(host: str, why: str) -> None:
-    n = _STREAKS.get(host, 0) + 1
-    _STREAKS[host] = n
+def blocked_key(host: str, family: str) -> tuple[float, str]:
+    """给调用方用的显式查询：某个接口族现在是否处于熔断。"""
+    with _LOCKS["break"]:
+        _sync_from_disk()
+        best = (0.0, "")
+        for key in (f"{host}|{family}", host):
+            b = _BREAKS.get(key) or {}
+            left = float(b.get("until") or 0) - time.time()
+            if left > best[0]:
+                best = (left, str(b.get("why") or ""))
+    return best
+
+
+def _bump_streak(key: str, why: str) -> None:
+    """连续连接层失败计数——按接口族分开，
+    否则 kline 抖三下会把 fflow 一起封掉（这正是 11-29 那次全池 pending 的成因）。
+    """
+    n = _STREAKS.get(key, 0) + 1
+    _STREAKS[key] = n
     if n >= STREAK_LIMIT:
-        trip(host, f"连续 {n} 次被掐连接（疑似 IP 风控）: {why}", TCP_BREAK_SECONDS)
+        _trip_key(key, f"连续 {n} 次被掐连接（疑似 IP 风控）: {why}", TCP_BREAK_SECONDS)
 
 
-def _reset_streak(host: str) -> None:
-    _STREAKS.pop(host, None)
+def _reset_streak(key: str) -> None:
+    _STREAKS.pop(key, None)
 
 
 # ---------------------------------------------------------------- 限速
@@ -298,9 +372,11 @@ def http_bytes(url: str, *, headers: dict | None = None, data: bytes | None = No
                allow_curl: bool = True) -> bytes:
     """取原始字节。连接层错误永不重试（P0 硬规则），其余错误最多重试 retry 次。"""
     h = _host(url)
+    k = _key(url)                      # host|family：熔断与连续失败都按这个粒度
     left, why = blocked(url)
     if left > 0:
-        raise CircuitOpen(f"{h} 熔断中，还需 {int(left)}s（{why[:60]}）")
+        raise CircuitOpen(f"{h}{(' · ' + _family(url)) if _family(url) else ''} 熔断中，"
+                          f"还需 {int(left)}s（{why[:60]}）")
 
     hdrs = dict(UA)
     if headers:
@@ -312,13 +388,13 @@ def http_bytes(url: str, *, headers: dict | None = None, data: bytes | None = No
         _bump_call(h)
         try:
             raw = _try_urllib(url, hdrs, data, timeout)
-            _reset_streak(h)
+            _reset_streak(k)
             return raw
         except urllib.error.HTTPError as e:
             last = e
             if e.code in THROTTLE_CODES:
                 # 被限流：立刻熔断并抛给调用方走兜底，不再重试
-                trip(h, f"HTTP {e.code} 限流", THROTTLE_BREAK_SECONDS)
+                _trip_key(k, f"HTTP {e.code} 限流", THROTTLE_BREAK_SECONDS)
                 raise
             # 4xx/5xx 非限流：允许按 retry 重试，不试 curl（curl 只会得到同样状态码）
             if attempt < retry:
@@ -329,16 +405,16 @@ def http_bytes(url: str, *, headers: dict | None = None, data: bytes | None = No
             last = e
             if _is_tcp_cut(e):
                 # 关键：连接层被掐 = IP 级风控，重试只会给封禁续期，立即止损
-                _bump_streak(h, _short(e))
+                _bump_streak(k, _short(e))
                 raise
             # 非连接层异常：允许一次 curl 兜底（TLS/协议栈差异有时能过）
             if allow_curl:
                 raw, err = _try_curl(url, hdrs, data, timeout)
                 if raw:
-                    _reset_streak(h)
+                    _reset_streak(k)
                     return raw
                 if err and _is_tcp_cut(None, err):
-                    _bump_streak(h, _short_text(err))
+                    _bump_streak(k, _short_text(err))
                     raise RuntimeError(err) from e
             if attempt < retry:
                 time.sleep(0.6 * (attempt + 1))
@@ -384,25 +460,31 @@ EASTMONEY_SUFFIX = "eastmoney.com"
 
 
 def eastmoney_state() -> dict:
-    """聚合东财各 host 的熔断状态，供 /api/upstream/status 与补数脚本判断。
+    """聚合东财各熔断桶的状态，供 /api/upstream/status 与补数脚本判断。
 
-    「任一东财 host 在熔断」即视为整体不可用——它们的出口 IP 是同一个，
-    一个域名被封时其它域名通常也撑不久，继续打只会加重评分。
+    熔断分桶后（host|family），这里同时给出：
+      · buckets —— 具体是哪个域名的哪个接口族在封（排查用）
+      · hosts   —— 去重后的域名列表（兼容老的调用方）
+      · blocked —— 任一滴处于熔断即 True。共享出口 IP 的前提下，
+        某个接口族被封时其它接口通常也撑不久，所以整体仍提示不可用，
+        但真正发请求时只会拦住被封的那个族，不再连坐。
     """
     with _LOCKS["break"]:
         _sync_from_disk()
         now = time.time()
-        live = {h: v for h, v in _BREAKS.items()
-                if h.endswith(EASTMONEY_SUFFIX) and float(v.get("until") or 0) > now}
+        live = {k: v for k, v in _BREAKS.items()
+                if _host_of(k).endswith(EASTMONEY_SUFFIX) and float(v.get("until") or 0) > now}
         until = max((float(v["until"]) for v in live.values()), default=0.0)
         why = ""
         if live:
             worst = max(live.items(), key=lambda kv: float(kv[1]["until"]))
             why = worst[1].get("why") or ""
-        streak = max((n for h, n in _STREAKS.items() if h.endswith(EASTMONEY_SUFFIX)),
+        streak = max((n for k, n in _STREAKS.items() if _host_of(k).endswith(EASTMONEY_SUFFIX)),
                      default=0)
     return {"blocked": until > now, "retry_in": max(0, int(until - now)),
-            "why": why, "streak": streak, "hosts": sorted(live)}
+            "why": why, "streak": streak,
+            "hosts": sorted({_host_of(k) for k in live}),
+            "buckets": sorted(live)}
 
 
 def rate_state() -> dict:
@@ -419,7 +501,8 @@ def status() -> dict:
     if not px["alive"] and px["proxy"] != "direct":
         hint = "代理端口已失效，请求会走直连（多半会失败）"
     elif em["blocked"]:
-        hint = "东财处于 IP 风控熔断，静默期内不要重试"
+        hint = (f"东财部分接口熔断（{', '.join(em.get('buckets') or [])}），"
+                f"其它接口照常出网")
     elif px["proxy"] == "direct":
         hint = "未配置代理，直连；能通就没问题"
     else:

@@ -184,6 +184,16 @@ def main(argv=None) -> int:
                 log(f"   [warn] 未拿到：{','.join(missing[:12])}"
                     f"{' …共%d个' % len(missing) if len(missing) > 12 else ''}", fh)
 
+        # ---- 换手率增量（2026-11-28）：一次 clist 请求补当日 f8 到最新K线 ----
+        # 腾讯源没有换手率字段，图表 tooltip 的换手率靠这份数据。
+        # 失败只记日志、不中断 EOD；缺的那天前端会自动跳过不显示。
+        try:
+            from jobs import backfill_turnover as bt
+            tr = bt.update_today(store, latest_date=market_date)
+            log(f"   换手率增量：一次 clist 取回 {tr['fetched']} 只，写入 {tr['filled']} 根", fh)
+        except Exception as e:
+            log(f"   [warn] 换手率增量失败：{type(e).__name__}: {e}（不影响主流程）", fh)
+
         save_store(store)
         usable = sum(1 for v in store.values() if len(v) >= 276)
         log(f"③ 已写入 {KLINE_FILE}（{os.path.getsize(KLINE_FILE)/1048576:.1f} MB）"

@@ -149,7 +149,8 @@ def _cfg() -> dict | None:
 
 
 def _build_prompt(day: str, sectors: list[dict], stocks: list[dict],
-                  stock_focus: list[dict], us_rss_block: str = "") -> str:
+                  stock_focus: list[dict], us_rss_block: str = "",
+                  fr_block: str = "") -> str:
     stock_hint = "、".join(f"{s['code']}={s['name']}" for s in stock_focus) or "（无）"
     # 查询范围用 S1/S2，标注范围用全部板块——与 news_judge 的分离原则一致
     query_names = "、".join(s["name"] for s in sectors[:16]) or "（无）"
@@ -161,6 +162,15 @@ def _build_prompt(day: str, sectors: list[dict], stocks: list[dict],
     is_weekend = dt.weekday() >= 5
     recipe = ((WEEKEND_RECIPE if is_weekend else SEARCH_RECIPE)
               .replace("{day_cn}", day_cn).replace("{day_en}", day_en))
+    # 联邦公报的刊登日天然早于时效窗口（Entity List 11-25 刊登、11-28 才被检索到），
+    # 不写明例外的话模型会为了过时效校验把刊登日改写成今天，事实就错了。
+    fr_time_note = ("" if not fr_block else
+                    f"\n  例外 · 联邦公报：来自 Federal Register 的监管文件，time 按【刊登日】原样填，"
+                    f"可以早于 {floor}——它们是持续性监管动作而不是旧闻，后端对这些条目单独放宽时效。"
+                    f"绝不许把刊登日改写成 {day_cn} 来凑时效。")
+    fr_priority = ("" if not fr_block else
+                   "\n联邦公报条目若有出口管制 / 实体清单 / 关税 / 制裁这类硬监管动作，"
+                   "优先级高于普通财经评论，应占美国源名额；纯程序性公告（清单更新、征询意见）按增量取舍。\n")
     return f"""你是 A 股资讯的增量判断器。采集日 {day_cn}（交易日与非交易日一视同仁）。
 周末与节假日同样要采集：政策发布、海外市场、公司公告常在非交易日出现，周一开盘前必须已在库里。
 用联网搜索采集确有增量的资讯。中美两边的财经资讯都要有，美国权威源的英文报道翻译成中文输出。
@@ -174,8 +184,9 @@ def _build_prompt(day: str, sectors: list[dict], stocks: list[dict],
 {COMMODITY_SOURCES_HINT}
 搜索方式：{recipe}
 {us_rss_block}
+{fr_block}
 只保留对大局 / 板块 / 个股确有增量的新闻，最多 7 条；其中美国权威源至少 2 条、
-全球期货供应端至少 1 条（均为有真增量时）。供应端新闻的 category 一律写 commodity，
+全球期货供应端至少 1 条（均为有真增量时）。{fr_priority}供应端新闻的 category 一律写 commodity，
 并在 sectors 里标到对应的国内板块（油服工程 / 炼化及贸易 / 化学原料 / 小金属 / 能源金属 /
 贵金属 / 煤炭开采等，code 必须从下方清单原样复制）。逻辑里要写清「海外供应事件 →
 国内哪个板块的成本或供需受什么影响」，不要只复述海外行情。
@@ -212,7 +223,7 @@ snippet 一翻译英文数字（如 9.8 billion）就对不上，整条会被当
 
   硬约束 4：time 必须是原文发布时间，统一换算成北京时间（UTC+8，格式 YYYY-MM-DD HH:MM），
   且不得早于 {floor}。美国源常见美东时间 ET / EDT，比北京时间慢 12–13 小时，
-  务必 +12~13 小时换算后再填——照抄美东时间会被判成旧闻整条丢弃。
+  务必 +12~13 小时换算后再填——照抄美东时间会被判成旧闻整条丢弃。{fr_time_note}
   旧公告、旧研报、旧处罚、旧行情解读即使第一次搜到也不算增量；宁可返回 items: []，
   不要把旧闻翻炒成新消息。特别注意：你的检索词里若出现不是 {day_cn} 的日期
   （例如从搜索结果里抄来的旧日期），立刻改成 {day_cn} 重新搜。
@@ -405,7 +416,7 @@ def search(day: str, cfg: dict | None = None, dry_run: bool = False) -> dict:
 
     # 美国权威源 RSS：直抓英文原文喂给 LLM 翻译（联网搜索实测只返中文站，
     # 靠英文查询词拿不到 Reuters/美联储/NPR）。失败不影响主检索链。
-    from jobs import us_rss
+    from jobs import fed_register, us_rss
     us_items: list[dict] = []
     us_errors: list[str] = []
     if (os.environ.get("US_RSS_ENABLED", "1") or "1").strip().lower() in ("1", "true", "yes", "on"):
@@ -415,12 +426,30 @@ def search(day: str, cfg: dict | None = None, dry_run: bool = False) -> dict:
             us_errors = got.get("errors") or []
         except Exception as e:
             us_errors = [f"{type(e).__name__}: {str(e)[:100]}"]
+    # 联邦公报：出口管制/实体清单/关税/科技监管的法定发布渠道，比媒体转述早半天到一天。
+    # 失败同样只记 error，不影响主检索链。
+    fr_items: list[dict] = []
+    fr_errors: list[str] = []
+    fr_window: list[str] = []
+    if (os.environ.get("FR_ENABLED", "1") or "1").strip().lower() in ("1", "true", "yes", "on"):
+        try:
+            fr_got = fed_register.fetch(day)
+            fr_items = fr_got.get("items") or []
+            fr_errors = fr_got.get("errors") or []
+            fr_window = fr_got.get("window") or []
+        except Exception as e:
+            fr_errors = [f"{type(e).__name__}: {str(e)[:100]}"]
     rss_block = us_rss.as_prompt_block(us_items)
-    prompt = _build_prompt(day, sectors, stocks, stock_focus, us_rss_block=rss_block)
+    fr_block = fed_register.as_prompt_block(fr_items)
+    prompt = _build_prompt(day, sectors, stocks, stock_focus,
+                           us_rss_block=rss_block, fr_block=fr_block)
 
     patch, info = _call(cfg, prompt, day)
     info["us_rss_fetched"] = len(us_items)
     info["us_rss_errors"] = us_errors
+    info["fr_fetched"] = len(fr_items)
+    info["fr_errors"] = fr_errors
+    info["fr_window"] = fr_window
     raw_path = write_raw(day, patch, info) if not dry_run else None
     if patch is None:
         return {"ok": False, "skip": False, "raw_file": raw_path,
@@ -435,10 +464,12 @@ def search(day: str, cfg: dict | None = None, dry_run: bool = False) -> dict:
                 "snippet": str(s.get("snippet") or "")}
                for s in info.get("raw_sources") or [] if isinstance(s, dict)]
     # 美国源 RSS 英文原文也进白名单：数字是真实抓取的（如 NPR 的 "S&P 500 sinks 3.7%"），
-    # 中文翻译后要逐字核对，不放进白名单会被整条当编数拒。
+    # 中文翻译后要逐字核对，不放进白名单会被整条当编数拒。联邦公报的摘要同属真实抓取
+    # （如「7 entities」「effective 2026-11-23」），一并纳入，否则监管类条目里的
+    # 实体数量、生效日会被当成编造。
     num_ctx += [{"title": str(s.get("title") or ""),
                  "snippet": str(s.get("summary") or "")}
-                for s in us_items if isinstance(s, dict)]
+                for s in (us_items + fr_items) if isinstance(s, dict)]
     # 当日已入库新闻（全部过过契约）的标题与摘要也进白名单：指数点位、涨跌幅、
     # 成交额这类市场数字会在多轮间重复出现，多轮互相印证，不算编数。
     try:
@@ -459,22 +490,48 @@ def search(day: str, cfg: dict | None = None, dry_run: bool = False) -> dict:
                 "queries": info.get("queries") or [], "rejected": [], "patch": None}
 
     floor = _freshness_floor(day)
-    fresh_items, stale_count = [], 0
+    # 联邦公报豁免：公报刊登日天然早于消息板时效窗口（Entity List 11-25 刊登、
+    # 11-28 才被检索到），一刀切会把最有价值的监管文件全判成旧闻。
+    # 但只对「确实引用了本轮公报文件」的条目放宽，且放宽到抓取窗口起点为止——
+    # 不是对所有旧稿开门，普通媒体旧闻照旧拒。
+    fr_urls = {str(x.get("url") or "").strip() for x in fr_items
+               if isinstance(x, dict) and x.get("url")}
+    fr_floor = floor
+    if fr_urls:
+        try:
+            fr_floor = min(floor, datetime.strptime(str(fr_window[0]), "%Y-%m-%d")
+                           .replace(tzinfo=CN_TZ))
+        except Exception:
+            fr_floor = floor - timedelta(days=10)
+
+    def _is_fr(it: dict) -> bool:
+        if str(it.get("url") or "").strip() in fr_urls:
+            return True
+        return any(str(s.get("url") or "").strip() in fr_urls
+                   for s in (it.get("sources") or []) if isinstance(s, dict))
+
+    fresh_items, stale_count, fr_kept = [], 0, 0
     for it in kept_patch.get("items") or []:
         pub = _parse_item_time(it.get("time"))
-        if pub is None or pub < floor:
+        is_fr = _is_fr(it)
+        limit = fr_floor if is_fr else floor
+        if pub is None or pub < limit:
             stale_count += 1
             rejected.append({"title": it.get("title") or "",
                              "rejected_reason":
                              f"发布时间 {it.get('time') or '空'} 早于时效窗口 "
-                             f"{floor.strftime('%Y-%m-%d')}，按旧闻拒绝"})
+                             f"{limit.strftime('%Y-%m-%d')}，按旧闻拒绝"})
             continue
+        if is_fr:
+            fr_kept += 1
         it["codes"] = [s["code"] for s in (it.get("stocks") or []) if s.get("code")]
         it["fetched_by"] = "news_websearch"
         fresh_items.append(it)
     # 回填美国 RSS 英文原文：模型常把英文稿翻成中文后改挂中文站来源，
     # 不回填的话前端 sources[].snippet 里看不到任何英文原稿。
-    info["us_rss_attached"] = attach_us_rss_evidence(fresh_items, us_items)
+    # 联邦公报条目一并参与匹配：英文原文的摘要/原题留在 sources[] 里，
+    # 前端「EN 原文」区块才能显示出公报原文而非只剩中文转述。
+    info["us_rss_attached"] = attach_us_rss_evidence(fresh_items, us_items + fr_items)
     kept_patch["items"] = fresh_items
 
     queries = info.get("queries") or []
@@ -485,13 +542,19 @@ def search(day: str, cfg: dict | None = None, dry_run: bool = False) -> dict:
                   f"{floor.strftime('%Y-%m-%d')} 被拒为旧闻")
         return {"ok": True, "skip": True, "raw_file": raw_path,
                 "reason": reason, "queries": queries,
-                "rejected": rejected, "kept": 0, "patch": None}
+                "rejected": rejected, "kept": 0,
+                "fr_fetched": info.get("fr_fetched") or 0,
+                "fr_errors": info.get("fr_errors") or [],
+                "patch": None}
     return {"ok": True, "skip": False, "raw_file": raw_path, "queries": queries,
             "rejected": rejected, "kept": len(kept_patch["items"]),
             "usage": info.get("usage") or {},
             "us_rss_fetched": info.get("us_rss_fetched") or 0,
             "us_rss_attached": info.get("us_rss_attached") or 0,
             "us_rss_errors": info.get("us_rss_errors") or [],
+            "fr_fetched": info.get("fr_fetched") or 0,
+            "fr_kept": fr_kept,
+            "fr_errors": info.get("fr_errors") or [],
             "patch": kept_patch}
 
 

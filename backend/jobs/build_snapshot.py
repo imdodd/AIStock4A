@@ -69,7 +69,8 @@ def norm(nodes):
             close = n.get("last")
         rows.append(dict(date=n["date"], open=n["open"], high=n["high"], low=n["low"],
                          close=close, volume=n.get("volume") or 0,
-                         amount=n.get("amount") or 0))
+                         amount=n.get("amount") or 0,
+                         turnover=n.get("turnover")))
     return rows
 
 

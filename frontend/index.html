@@ -456,16 +456,77 @@
   .flow-row .pc{width:56px;text-align:right;color:var(--muted);font-size:11px;flex:none}
   .flow-row .st.approx{color:#f5c876;border-color:rgba(245,166,35,.45)}
   .flow-row .st.approx:hover{color:#ffd88a}
+  /* 列表表头：复用 .flow-row 的列宽保证与数据列对齐，去掉 hover/手型 */
+  .flow-row.flow-th{color:var(--muted);font-size:10.5px;font-weight:500;cursor:default;
+    padding-top:0;padding-bottom:4px;margin-bottom:2px;border-bottom:1px solid var(--line)}
+  .flow-row.flow-th:hover{background:none}
+  .flow-row.flow-th .nm{font-weight:500}
+  .flow-row.flow-th .rk{font-size:10px}
   .flow-chart-head{font-size:12px;font-weight:600;color:var(--soft);margin-bottom:4px}
   .flow-chart-head .sub{font-weight:400;color:var(--muted);font-size:11px;margin-left:8px}
   .flow-chart-head .sum{display:block;margin:2px 0 0;font-weight:600;font-size:11px;color:var(--softblue)}
   /* 资金流明细：30 日约 5 行，先全部露出来；再长（>60 日）才在框内滚动 */
   .legend.flow-legend{gap:3px 10px;font-size:10px;margin-top:6px;max-height:88px;overflow-y:auto;line-height:16px}
   .legend.flow-legend span{white-space:nowrap}
-  /* 资金流口径提示条：东财 496 个行业 ≠ 本地 124 个申万二级 */
-  .flow-map-note{margin:8px 0 6px;padding:8px 12px;border-radius:9px;font-size:11.5px;line-height:1.75;
+  /* 资金流口径提示条：东财 496 个行业 ≠ 本地 124 个申万二级 */  .flow-map-note{margin:8px 0 6px;padding:8px 12px;border-radius:9px;font-size:11.5px;line-height:1.75;
     background:linear-gradient(90deg,rgba(245,166,35,.12),rgba(26,34,48,.5));
     border:1px solid rgba(245,166,35,.35);color:#e6d3ae}
+
+  /* ===== 板块资金雷达 ===== */
+  .radar-layout{height:var(--dg-h,calc(100vh - 180px))}
+  .radar-left,.radar-right{display:flex;flex-direction:column;min-height:0}
+  .radar-right{overflow:auto}
+  .radar-right::-webkit-scrollbar{width:9px}
+  .radar-right::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:5px}
+  .radar-right::-webkit-scrollbar-track{background:transparent}
+  .radar-left .table-wrap{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+  .radar-left .table-wrap::-webkit-scrollbar{width:9px}
+  .radar-left .table-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:5px}
+  .radar-left .table-wrap::-webkit-scrollbar-track{background:transparent}
+  .radar-left thead th{position:sticky;top:0;background:var(--panel);z-index:1}
+  .radar-left tbody tr{cursor:pointer}
+  .radar-bar{display:flex;align-items:center;gap:8px;margin:-6px 0 8px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .radar-bar input[type=date]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:2px 6px;font-size:11px}
+  .radar-reason{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--panel2);margin:8px 0}
+  .radar-reason .hl{font-size:12.5px;color:var(--soft);line-height:1.6}
+  .radar-reason ul{margin:6px 0 0;padding-left:16px;font-size:11.5px;color:var(--muted);line-height:1.7}
+  .radar-news-item{padding:5px 0;border-bottom:1px solid var(--tdline);font-size:11.5px;line-height:1.6}
+  .radar-news-item:last-child{border-bottom:0}
+  .radar-news-item.link{cursor:pointer;border-radius:6px;padding:5px 6px}
+  .radar-news-item.link:hover{background:rgba(77,141,255,.12)}
+  .radar-news-item.link .nt{color:var(--softblue)}
+  .news-detail-s{border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:9px 0;background:var(--panel2)}
+  .news-detail-s .t{font-size:12px;color:var(--soft);font-weight:600;line-height:1.6}
+  .news-detail-s .x{font-size:11px;color:var(--muted);line-height:1.7;margin-top:4px}
+  .news-detail-k{display:inline-block;padding:1px 7px;margin:3px 5px 0 0;border-radius:10px;
+    background:rgba(77,141,255,.12);border:1px solid rgba(77,141,255,.28);color:var(--softblue);font-size:10.5px}
+  .radar-lead{display:flex;justify-content:space-between;gap:10px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:12px}
+  .radar-lead:hover{background:rgba(77,141,255,.12)}
+  /* 被点开的强势股要留在视野里：否则 5min 卡片滚动后，用户回头不知道看的是哪只 */
+  .radar-lead.active{background:rgba(77,141,255,.2);box-shadow:inset 2px 0 0 #4d8dff}
+  .radar-lead.active .spot{color:var(--soft);font-weight:600}
+  .radar-m5{border:1px solid rgba(77,141,255,.35);border-radius:9px;padding:10px 12px;margin-top:10px;background:rgba(77,141,255,.06)}
+  .radar-m5 svg{width:100%;height:auto}
+  /* ===== 宽基 ETF 资金监控（二级口径） ===== */
+  .etf-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:18px;margin-top:10px}
+  @media (max-width:1200px){.etf-grid{grid-template-columns:1fr}}
+  .etf-bar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 8px;
+    font-size:12px;color:var(--soft);line-height:1.9}
+  .etf-bar .num{font-variant-numeric:tabular-nums;font-weight:700}
+  .etf-bar .sep{color:var(--line)}
+  .etf-bar .sig{font-size:11px;padding:0 8px;border-radius:6px;border:1px solid;line-height:18px;display:inline-block}
+  .etf-bar .sig.warn{color:#f5c876;border-color:rgba(245,166,35,.45);background:rgba(245,166,35,.1)}
+  .etf-bar .sig.calm{color:var(--muted);border-color:var(--line)}
+  /* 行沿用 .flow-row 的列宽，只覆盖「可点」与表头字重 */
+  .etf-row{cursor:default}
+  .etf-row:hover{background:none}
+  .etf-row .nm{font-weight:500}
+  .etf-row .nm i{font-style:normal;color:var(--muted);font-size:10px;margin-left:5px}
+  .etf-row .mv{width:92px}
+  .etf-row .pc{width:62px;font-size:11px}
+  .etf-foot{margin-top:7px;padding-top:7px;border-top:1px solid var(--line);
+    font-size:11px;color:var(--muted);line-height:1.8}
+  .etf-foot b{color:var(--soft);font-variant-numeric:tabular-nums}
   .flow-map-note b{color:#ffd88a}
   .flow-map-note .mini-btn{margin-left:8px}
   .flow-map-note .close{float:right;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
@@ -710,6 +771,151 @@
   .dg-views button{border:none;background:transparent;color:var(--muted);border-radius:6px;padding:3px 12px;font-size:11px;cursor:pointer}
   .dg-views button.active{background:rgba(77,141,255,.18);color:var(--softblue);font-weight:700}
   html[data-theme="light"] .dg-views button.active{background:rgba(47,111,224,.12);color:#2f6fe0}
+  /* 明日关注：T+1 10:00 判定标签（挂在股票名下方）+ 标签筛选条 */
+  #dgTwFilters{margin:6px 0 4px;flex-wrap:wrap;row-gap:3px}
+  #dgTwFilters button .pill{margin-left:4px;font-size:10px;padding:0 4px}
+  .tw-verdict-bar{display:flex;align-items:center;gap:8px;margin:2px 0 7px}
+  .tw-verdict-bar .hint{font-size:11px;color:var(--muted);line-height:1.4;min-width:0}
+  /* 操作按钮打包成一组贴右，组内 6px 间距：放 flex 条里逐个 space-between 会被拉开 */
+  .tw-vb-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto}
+  .tw-vb-actions .mini-btn{flex:0 0 auto;padding:1px 9px}
+  .tw-tag{display:inline-block;margin-top:2px;padding:0 5px;border-radius:4px;font-size:10px;
+    line-height:15px;border:1px solid transparent;white-space:nowrap;letter-spacing:0;cursor:help}
+  .tw-tag.t-green{color:#5fd996;background:rgba(52,199,123,.14);border-color:rgba(52,199,123,.38)}
+  .tw-tag.t-red{color:#ff8fa0;background:rgba(255,77,106,.14);border-color:rgba(255,77,106,.38)}
+  .tw-tag.t-amber{color:#f5c46b;background:rgba(251,191,36,.13);border-color:rgba(251,191,36,.34)}
+  .tw-tag.t-gray{color:var(--muted);background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.3)}
+  html[data-theme="light"] .tw-tag.t-green{color:#0a7d3f;background:rgba(16,163,74,.1)}
+  html[data-theme="light"] .tw-tag.t-red{color:#c81e3a;background:rgba(220,38,38,.09)}
+  html[data-theme="light"] .tw-tag.t-amber{color:#a86600;background:rgba(217,119,6,.1)}
+  /* 明日关注 · 手动删票：行尾一个「删除」文字按钮，删掉的票进「已删」条，可随时恢复 */
+  #dgTwTable td.tw-opcell{width:52px;padding:0 4px 0 0;text-align:right;white-space:nowrap}
+  #dgViewTomorrow th.tw-opth{width:52px;padding-right:8px;text-align:right}
+  .tw-del{border:1px solid rgba(148,163,184,.42);background:transparent;color:var(--muted);cursor:pointer;
+    height:19px;line-height:17px;border-radius:4px;font-size:10.5px;padding:0 6px;white-space:nowrap;
+    transition:color .12s,background .12s,border-color .12s}
+  tr.dg-row:hover .tw-del{color:var(--soft);border-color:rgba(148,163,184,.55)}
+  .tw-del:hover{color:#ff8fa0;background:rgba(255,77,106,.16);border-color:rgba(255,77,106,.42)}
+  html[data-theme="light"] .tw-del:hover{color:#c81e3a;background:rgba(220,38,38,.1);border-color:rgba(220,38,38,.35)}
+  .tw-removed-bar{display:none;grid-template-columns:auto auto 1fr;align-items:center;gap:6px;
+    margin:0 0 7px;padding:5px 8px;border:1px dashed var(--line);border-radius:8px;
+    background:rgba(148,163,184,.05);font-size:11px;color:var(--muted)}
+  .tw-removed-bar.on{display:grid}
+  /* 最多两行高、内部滚动：批量删掉二三十只时不能把下面的表格整块挤走 */
+  .tw-rem-chips{display:flex;gap:4px;flex-wrap:wrap;min-width:0;max-height:44px;overflow-y:auto}
+  .tw-rem-chips::-webkit-scrollbar{width:5px}
+  .tw-rem-chips::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+  .tw-rem-chip{display:inline-flex;align-items:center;gap:3px;padding:0 3px 0 6px;border-radius:5px;
+    background:rgba(148,163,184,.12);border:1px solid var(--line);color:var(--soft);
+    font-size:10.5px;line-height:17px;white-space:nowrap}
+  .tw-rem-chip button{border:none;background:transparent;color:var(--muted);cursor:pointer;
+    font-size:12px;line-height:1;padding:0 2px;border-radius:3px}
+  .tw-rem-chip button:hover{color:#5fd996;background:rgba(52,199,123,.16)}
+  /* 明日关注 · 阶段列（温斯坦 S1~S4）：窄一点，跟判定标签区分开 */
+  #dgViewTomorrow td.tw-stg{white-space:nowrap;text-align:center;padding-left:2px;padding-right:2px}
+  #dgViewTomorrow th.tw-stgh{text-align:center;padding-left:2px;padding-right:2px}
+  #dgViewTomorrow td.tw-stg .badge{font-size:10px;padding:0 5px;border-radius:8px;line-height:16px}
+  .tw-stg-ask{font-size:9px;color:#f5a623;margin-left:1px;cursor:help;font-weight:700}
+  .tw-stg-none{color:var(--muted);font-size:11px;cursor:help}
+  /* 擒龙左右两栏锁在视口内：左栏列表自己滚，右栏 5min 承接不再被长列表顶出屏幕 */
+  .two-col.focus-layout{height:var(--dg-h,calc(100vh - 180px));min-height:520px;margin-bottom:8px}
+  .two-col.focus-layout > .panel{overflow:hidden}
+  .two-col.focus-layout > .panel.dg-right{overflow-y:auto;overflow-x:hidden}
+  /* 资金雷达右栏：展开 5min 承接后内容很长，必须自己滚。
+     要不要写在这里而不是上面的 .radar-right{overflow:auto}：那条被本段
+     `.two-col.focus-layout > .panel{overflow:hidden}` 以更高特异性覆盖了，
+     导致内容溢出被直接裁掉、连滚动条都没有。与 dg-right 同样处理。 */
+  .two-col.focus-layout > .panel.radar-right{overflow-y:auto;overflow-x:hidden}
+  /* 关注 / 异动两页同样被 821 行统一锁高 + panel overflow:hidden 裁掉右栏图表下方的
+     基础信息与研报；左栏表格虽在内滚，但 Win11 overlay 滚动条看不见，像「显示不全」。 */
+  .two-col.focus-layout > .panel.focus-right,
+  .two-col.focus-layout > .panel.moves-right{overflow-y:auto;overflow-x:hidden}
+  #radarDetail{flex:0 0 auto!important}
+  #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
+  #tab-focus thead th,#tab-moves thead th{position:sticky;top:0;z-index:3;
+    background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
+  /* 用 ::-webkit-scrollbar 而不是 scrollbar-width：后者在 Win11 Chrome 上仍是
+     自动隐藏的浮层条，看着像「没有滚动条」。这里要的是常显、能拖的那根。 */
+  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar,
+  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar,
+  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar,
+  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar,
+  #tab-focus .table-wrap::-webkit-scrollbar,#tab-moves .table-wrap::-webkit-scrollbar{width:9px;height:9px}
+  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar-thumb,
+  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar-thumb,
+  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar-thumb,
+  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar-thumb,
+  #tab-focus .table-wrap::-webkit-scrollbar-thumb,#tab-moves .table-wrap::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:5px}
+  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar-track,
+  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar-track,
+  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar-track,
+  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar-track,
+  #tab-focus .table-wrap::-webkit-scrollbar-track,#tab-moves .table-wrap::-webkit-scrollbar-track{background:transparent}
+  #dgViewTomorrow{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+  #dgViewTomorrow .table-wrap,#dgViewList .table-wrap{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+  #dgViewTomorrow .table-wrap::-webkit-scrollbar,#dgViewList .table-wrap::-webkit-scrollbar{width:8px;height:8px}
+  #dgViewTomorrow .table-wrap::-webkit-scrollbar-thumb,
+  #dgViewList .table-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
+  #dgViewTomorrow .table-wrap::-webkit-scrollbar-track,
+  #dgViewList .table-wrap::-webkit-scrollbar-track{background:transparent}
+  /* 滚动时表头吸顶，翻到第 30 只也知道这一列是什么 */
+  #dgViewMatrix .dg-mx-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+  #dgViewTomorrow thead th,#dgViewList thead th{position:sticky;top:0;z-index:3;
+    background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
+  /* 矮屏（1366×768 这类）把标题说明、chip 间距、面板内边距收紧一点，
+     不然表格只剩五六行的可视区，锁定高度反而更难用 */
+  @media (max-height:820px){
+    #tab-dragon .two-col.focus-layout > .panel{padding:10px 12px}
+    #tab-dragon .focus-layout > .panel > h3{margin-bottom:6px;font-size:13px}
+    #tab-dragon .focus-layout > .panel > h3 .hint{display:none}
+    #tab-dragon #dgLeftViews,#tab-dragon .dg-dates{margin:4px 0}
+    #dgTwFilters{margin:4px 0 3px}
+    #dgTwMeta,#dgMeta{margin:2px 0}
+    .tw-verdict-bar{margin:1px 0 5px}
+    #dgTwTable tr.dg-row td{padding-top:5px;padding-bottom:5px}
+  }
+  /* 明日关注 · 盘中盯盘信号流：右栏顶部常驻，命中「可挂单/观察」自动推上来，
+     不用在一列股票里一个个点。默认隐藏，开启盯盘后才占位置。 */
+  .live-feed{display:none;margin:0 0 10px;border:1px solid var(--line);border-radius:10px;
+    background:var(--panel2);overflow:hidden}
+  .live-feed.on{display:block}
+  .lf-head{display:flex;align-items:center;gap:7px;padding:7px 10px;font-size:11px;
+    border-bottom:1px solid var(--line);color:var(--muted);flex-wrap:wrap}
+  .lf-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+  .live-feed.live .lf-dot{background:#34c77b;animation:lfpulse 1.9s infinite}
+  @keyframes lfpulse{
+    0%{box-shadow:0 0 0 0 rgba(52,199,123,.55)}
+    70%{box-shadow:0 0 0 7px rgba(52,199,123,0)}
+    100%{box-shadow:0 0 0 0 rgba(52,199,123,0)}}
+  .lf-head b{color:var(--soft);font-size:11.5px;font-weight:700}
+  .lf-head .lf-note{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lf-head .lf-btns{display:flex;gap:5px;flex:0 0 auto}
+  .lf-head .mini-btn{padding:1px 7px;font-size:10.5px}
+  .lf-body{max-height:min(40vh,310px);overflow-y:auto}
+  .lf-card{display:grid;grid-template-columns:1fr auto;gap:1px 10px;padding:7px 10px;
+    border-bottom:1px solid var(--tdline);cursor:pointer}
+  .lf-card:last-child{border-bottom:none}
+  .lf-card:hover{background:rgba(77,141,255,.07)}
+  .lf-card.sel{background:rgba(77,141,255,.13)}
+  .lf-card.fresh{animation:lfflash 2.6s ease-out}
+  @keyframes lfflash{0%{background:rgba(52,199,123,.34)}100%{background:transparent}}
+  .lf-nm{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;
+    font-weight:600;color:var(--soft)}
+  .lf-nm .lf-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lf-nm .lf-ind{font-size:10px;color:var(--muted);font-weight:400;flex:0 0 auto}
+  .lf-px{display:flex;align-items:baseline;gap:5px;justify-content:flex-end;
+    font-size:12px;font-weight:700;white-space:nowrap}
+  .lf-px small{font-size:10px;font-weight:600}
+  .lf-meta{grid-column:1/-1;display:flex;gap:9px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
+  .lf-meta b{color:var(--metric);font-weight:600}
+  .lf-meta .lf-weaken{color:#f5c46b}
+  .lf-empty{padding:13px 11px;font-size:11px;color:var(--muted);line-height:1.65}
+  .lf-tip{font-size:10px;color:var(--muted);padding:5px 10px;border-top:1px solid var(--tdline);opacity:.85}
+  html[data-theme="light"] .lf-card:hover{background:rgba(47,111,224,.06)}
+  html[data-theme="light"] .lf-card.sel{background:rgba(47,111,224,.11)}
+  /* 盯盘开关：开启后常亮绿，和「刷新判定」区分开 */
+  .mini-btn.on{border-color:rgba(52,199,123,.55);background:rgba(52,199,123,.14);color:#5fd996}
+  html[data-theme="light"] .mini-btn.on{border-color:rgba(16,163,74,.45);background:rgba(16,163,74,.1);color:#0a7d3f}
   /* 擒龙 AI 悬浮入口：固定在视口右下角，不占详情布局 */
   #aiFab{position:fixed;right:26px;bottom:28px;width:50px;height:50px;border-radius:50%;
     border:1px solid rgba(138,182,255,.55);cursor:pointer;z-index:80;padding:0;
@@ -775,6 +981,7 @@
   .dg-row{cursor:pointer}
   .dg-row:hover td{background:rgba(77,141,255,.09)}
   .dg-row.sel td{background:rgba(77,141,255,.16)}
+  .dg-hold-cell .mini-btn{padding:1px 6px;font-size:10px}
   .dg-badge{font-size:10px;padding:1px 7px;border-radius:9px;border:1px solid;white-space:nowrap}
   .dg-badge.confirmed{color:#ff8b80;border-color:rgba(231,76,60,.5);background:rgba(231,76,60,.12)}
   .dg-badge.retired{color:var(--muted);border-color:var(--line);background:var(--panel2)}
@@ -785,6 +992,27 @@
   .dg-badge.pending{color:var(--muted);border-color:var(--line);background:var(--panel2)}
   /* 档位徽章「晋级未确认」用 pend，避开盘中状态 pending（未表态）的灰 */
   .dg-badge.pend{color:#c0b0ff;border-color:rgba(139,124,246,.55);background:rgba(139,124,246,.14)}
+  /* 首板低吸 · 5min 承接判定 */
+  .m5-verdict{border-radius:10px;padding:13px 15px;border:1px solid;background:var(--panel2)}
+  .m5-verdict.buy{border-color:rgba(46,204,113,.55);background:rgba(46,204,113,.10)}
+  .m5-verdict.abandon{border-color:rgba(231,76,60,.55);background:rgba(231,76,60,.10)}
+  .m5-verdict.chase{border-color:rgba(245,166,35,.55);background:rgba(245,166,35,.10)}
+  .m5-verdict.watch{border-color:var(--line)}
+  .m5-verdict .m5-h{font-size:16px;font-weight:700;margin-bottom:4px}
+  .m5-verdict.buy .m5-h{color:#2ecc71}.m5-verdict.abandon .m5-h{color:#ff6b5e}
+  .m5-verdict.chase .m5-h{color:#f5c876}.m5-verdict.watch .m5-h{color:var(--softblue)}
+  .m5-verdict .m5-sub{font-size:11px;color:var(--muted);margin-bottom:9px}
+  .m5-verdict ul{margin:6px 0 0;padding-left:17px;font-size:12px;color:var(--soft);line-height:1.7}
+  .m5-metrics{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}
+  .m5-metric{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px 11px;min-width:88px}
+  .m5-metric .k{font-size:10px;color:var(--muted)}
+  .m5-metric .v{font-size:15px;font-weight:700;margin-top:2px}
+  .m5-svg{width:100%;height:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .m5-risk{border-radius:8px;padding:9px 12px;font-size:12px;margin-top:9px;border:1px solid var(--line);background:var(--panel2);color:var(--soft)}
+  .m5-risk.on{border-color:rgba(231,76,60,.5);background:rgba(231,76,60,.09);color:#ff8b80}
+  .m5-asof{display:inline-flex;gap:2px;padding:2px;border-radius:7px;background:var(--panel2);border:1px solid var(--line)}
+  .m5-asof button{border:none;background:transparent;color:var(--muted);font-size:10px;padding:2px 9px;border-radius:5px;cursor:pointer}
+  .m5-asof button.active{background:rgba(77,141,255,.2);color:var(--softblue);font-weight:700}
   .dg-score{font-size:24px;font-weight:600;color:var(--soft)}
   .dg-score small{font-size:12px;color:var(--muted);font-weight:400}
   .dg-bar-row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:11px}
@@ -1533,6 +1761,31 @@
   .tlx-legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:10px;color:var(--muted);margin:8px 0 0}
   .tlx-legend span{display:inline-flex;align-items:center;gap:4px}
   /* ---- 个股跟踪：本期变化 + 维度健康度条带 ---- */
+  /* ---- 持仓理由时间轴 ---- */
+  #hdNotesWrap{min-width:0;overflow:hidden}
+  .hn-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 14px}
+  .hn-head .hint{font-size:11px;color:var(--muted);flex:1 1 240px;min-width:0}
+  .hn-compose{display:grid;gap:8px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);
+    border-radius:10px;background:var(--panel2,#141a24)}
+  .hn-compose textarea{width:100%;min-height:62px;resize:vertical;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;color:var(--text);font:inherit;font-size:12px;
+    line-height:1.7;padding:9px 11px}
+  .hn-compose textarea:focus{outline:none;border-color:rgba(77,141,255,.6);box-shadow:0 0 0 2px rgba(77,141,255,.12)}
+  .hn-compose .hn-bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .hn-compose .hn-bar .hint{font-size:10.5px;color:var(--muted);flex:1 1 160px}
+  .hn-list{position:relative;padding-left:22px}
+  .hn-list::before{content:'';position:absolute;left:6px;top:6px;bottom:6px;width:1px;background:var(--line)}
+  .hn-item{position:relative;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);
+    border-radius:10px;background:var(--panel2,#141a24)}
+  .hn-item::before{content:'';position:absolute;left:-20px;top:17px;width:9px;height:9px;border-radius:50%;
+    background:var(--softblue,#5b8def);border:2px solid var(--panel);box-shadow:0 0 0 1px rgba(91,141,239,.4)}
+  .hn-item.editing::before{background:#f5a623;box-shadow:0 0 0 1px rgba(245,166,35,.5)}
+  .hn-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:10.5px;color:var(--muted);margin-bottom:7px}
+  .hn-meta .hn-seq{color:var(--softblue,#5b8def);font-weight:500}
+  .hn-meta .hn-edited{color:#f5a623}
+  .hn-meta .hn-ops{margin-left:auto;display:flex;gap:6px}
+  .hn-text{font-size:12.5px;line-height:1.75;color:var(--text);white-space:pre-wrap;word-break:break-word}
+  .hn-empty{padding:26px 16px;text-align:center;color:var(--muted);font-size:12px;line-height:1.8}
   /* 左栏是 1fr，标题里的摘要必须能收缩/换行，否则会顶进右侧止损面板 */
   #hdTrackingWrap{min-width:0;overflow:hidden}
   #trackTimeline .flow-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
@@ -1611,6 +1864,7 @@
   <div class="brand">A股跟踪分析平台</div>
   <nav class="tabs" id="tabs">
     <button data-tab="market" class="active">大盘</button>
+    <button data-tab="radar">资金雷达</button>
     <button data-tab="sector">板块</button>
     <button data-tab="focus">关注</button>
     <button data-tab="moves">异动</button>
@@ -1695,16 +1949,55 @@
         <div class="flow-grid">
           <div>
             <div class="flow-title up">▸ 流入 TOP10</div>
+            <div class="flow-row flow-th">
+              <span class="rk">#</span><span class="nm">行业</span>
+              <span class="ch">涨跌幅</span><span class="mv">主力净额</span><span class="pc">净占比</span>
+            </div>
             <div id="flowIn"></div>
           </div>
           <div>
             <div class="flow-title down">▸ 流出 TOP10</div>
+            <div class="flow-row flow-th">
+              <span class="rk">#</span><span class="nm">行业</span>
+              <span class="ch">涨跌幅</span><span class="mv">主力净额</span><span class="pc">净占比</span>
+            </div>
             <div id="flowOut"></div>
           </div>
           <div class="flow-right">
             <div class="flow-chart-head" id="flowChartHead">点击左侧任一板块，查看近 30 日主力资金对比</div>
             <div id="flowChart" style="height:224px"></div>
             <div class="legend flow-legend" id="flowLegend"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 宽基 ETF 资金监控：已下线（display:none），2026-11-28。
+           下线原因：两条口径都拿不到「国家队净买入」这个量。
+           一是一级份额：这套数据源里 ETF 总份额三年极差只有 1.18%（510300 常年
+           558~564 亿份），申赎被压成 0.1% 的噪声，用它算等于编数；
+           二是二级资金流：f62 只反映场内大单买卖强弱，与「国家队申购」不是同一
+           回事，量级也对不上（卡片日均 1~20 亿 vs 市场口径日均 100 亿左右）。
+           数据不对的卡片比没有卡片更糟，所以前端先撤下来，后端接口与日采集任务
+           保留（继续攒历史，等接入交易所份额/申赎披露文件后可原地复活）。
+           恢复方式：把本 panel 的 style 去掉，并把下方 SHOW_ETF_NAT 置 true。 -->
+      <div class="panel" id="etfNatPanel" style="display:none">
+        <h3>宽基 ETF 资金监控 <span class="hint">8 只宽基 · 二级主力净额（超大单+大单）· 每日盘后一条 · 份额口径已弃用（数据源份额近似恒定，不反映申赎）</span></h3>
+        <div class="etf-bar" id="etfNatBar"></div>
+        <div class="etf-grid">
+          <div>
+            <div class="flow-row flow-th etf-row">
+              <span class="nm">宽基 ETF</span>
+              <span class="ch">涨跌幅</span>
+              <span class="mv">二级主力</span>
+              <span class="pc">其中超大单</span>
+              <span class="pc">近 5 日</span>
+            </div>
+            <div id="etfNatRows"></div>
+            <div class="etf-foot" id="etfNatFoot"></div>
+          </div>
+          <div>
+            <div class="flow-chart-head" id="etfNatHead">近 30 个交易日 · 宽基二级主力合计</div>
+            <div id="etfNatChart" style="height:176px"></div>
           </div>
         </div>
       </div>
@@ -1790,7 +2083,7 @@
             </table>
           </div>
         </div>
-        <div class="panel">
+        <div class="panel focus-right">
           <h3 id="focusChartTitle">标的关键点图</h3>
           <div id="focusChart" class="chart" style="height:568px"></div>
           <div class="legend" id="focusLegend"></div>
@@ -1836,7 +2129,7 @@
             </table>
           </div>
         </div>
-        <div class="panel">
+        <div class="panel moves-right">
           <h3 id="mvChartTitle">异动个股详情</h3>
           <div id="mvEmpty" class="empty">点击左侧异动股查看：图形 / 基本信息 / 基本面 / 券商研报 / 行业与阶段。想看 AI 为什么异动，点右下角悬浮按钮。</div>
           <div id="mvDetail" style="display:none">
@@ -1857,12 +2150,45 @@
           <div class="dg-dates" id="dgDates"></div>
           <div class="dg-views" id="dgLeftViews">
             <button data-dgview="list" class="active" data-tip="按档位查看当日潜龙 / 确认龙 / 退位龙，点行在右侧看四支柱与 K 线">龙头列表</button>
+            <button data-dgview="tomorrow" data-tip="首板低吸候选池：盘后从涨停池筛首板、剔一字/秒板/ST/北交所，只排除不优选。点行在右侧看当日 5min 承接判定">明日关注</button>
             <button data-dgview="matrix" data-tip="跨日接力矩阵：行是个股、列是池子日，看龙头如何续任 / 反包 / 退位，点格子在右侧看当日详情">接力矩阵</button>
+          </div>
+          <div id="dgViewTomorrow" style="display:none">
+            <div class="chips" id="dgTwMeta"></div>
+            <div class="dg-views" id="dgTwFilters">
+              <button data-twf="all" class="active" data-tip="不筛选，全部首板">全部 <span class="pill">0</span></button>
+              <button data-twf="buy" data-tip="T+1 10:00：早盘温和上涨、回撤浅、买盘量比够，可按 +3% 挂限价单">可挂单 <span class="pill">0</span></button>
+              <button data-twf="watch" data-tip="不满足硬条件、也没触发放弃，自己定；含「高开回补」（高开≥2% 补掉缺口，不是真走弱）">观察 <span class="pill">0</span></button>
+              <button data-twf="chase" data-tip="早盘冲太猛或异常放量，+3% 挂单价买不进，别追">追高别碰 <span class="pill">0</span></button>
+              <button data-twf="abandon" data-tip="早盘杀跌 / 回撤过深 / 跌且无量，历史同档 T+3 平均亏 5% 以上">放弃 <span class="pill">0</span></button>
+              <button data-twf="pending" data-tip="T+1 还没到 10:00，或当天停牌/东财未更新，无 5min 数据">待判定 <span class="pill">0</span></button>
+            </div>
+            <div class="tw-verdict-bar">
+              <span class="hint" id="dgTwVerdictMeta">标签按 T+1 10:00 的 5min 承接判定，点右侧「刷新判定」批量算一次</span>
+              <div class="tw-vb-actions">
+                <button class="mini-btn" id="dgLiveBtn" data-live="off" title="盘中自动轮询：每 30 秒扫一遍关注池，命中「可挂单 / 观察」的自动推到右栏信号流。10:00 前随盘预警，10:00 后锁定判定只刷现价，不用一只只点">盘中盯盘</button>
+                <button class="mini-btn" id="dgTwVerdictBtn" title="给池里每只票跑一次 T+1 10:00 的 5min 判定（约 10~20 秒），结果落盘缓存，之后打开秒出">刷新判定</button>
+                <button class="mini-btn" id="dgTwStageBtn" style="display:none" title="给还没有日K缓存的票补算阶段（会抓日线并写图表缓存），一次最多 40 只，补不完再点一次">补阶段</button>
+                <button class="mini-btn" id="dgTwBulkDel" style="display:none" title="把当前标签下的票一次性删出关注池：不再参与判定与盯盘轮询，之后可在「已删」里恢复">删掉这 0 只</button>
+              </div>
+            </div>
+            <div class="tw-removed-bar" id="dgTwRemovedBar"></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr>
+                  <th>代码</th><th>名称 / 判定</th><th>行业</th><th class="tw-stgh" title="温斯坦阶段（日线口径）：S1 筑底 / S2 上升 / S3 顶部 / S4 下跌，括号后缀是细分态；连续 3 日同态才算确认，未确认的标 ?">阶段</th><th class="num">首封</th>
+                  <th class="num">炸板</th><th class="num">现价</th><th class="num">涨幅</th>
+                  <th>持仓</th><th class="tw-opth" title="删掉不想看的票：不再参与「刷新判定」与盘中盯盘轮询">操作</th>
+                </tr></thead>
+                <tbody id="dgTwTable"></tbody>
+              </table>
+            </div>
+            <div id="dgTwEmpty" class="empty">还没有明日关注池。点右侧「建关注池」从当日涨停池派生（零额外请求）。</div>
           </div>
           <div id="dgViewList">
             <div class="chips" id="dgLanes">
-              <button data-dglane="confirmed" class="active" data-tip="闸门二次日验证通过：晋级 + 四支柱得分≥68，且非情绪冰点。次日高开承接、封板牢固的强势标的。">确认龙 <span id="dgCntConfirmed" class="pill">0</span></button>
-              <button data-dglane="pending" data-tip="晋级了（次日继续涨停/连板抬高）但四支柱没到 68 分。还在板上，只是封板质量/题材带动/资金承接不够硬——不算确认龙，也不算退位，单独一档盯回封与次日再验。">晋级未确认 <span id="dgCntPending" class="pill">0</span></button>
+              <button data-dglane="confirmed" class="active" data-tip="闸门二次日验证通过：晋级 + 四支柱得分≥65，且非情绪冰点。次日高开承接、封板牢固的强势标的。">确认龙 <span id="dgCntConfirmed" class="pill">0</span></button>
+              <button data-dglane="pending" data-tip="晋级了（次日继续涨停/连板抬高）但四支柱没到 65 分。还在板上，只是封板质量/题材带动/资金承接不够硬——不算确认龙，也不算退位，单独一档盯回封与次日再验。">晋级未确认 <span id="dgCntPending" class="pill">0</span></button>
               <button data-dglane="retired" data-tip="昨日潜龙次日未能晋级（未封板 / 炸板 / 走弱）——真的掉队了。保留在池里观察反包二波机会，不作为提示重点。">退位龙 <span id="dgCntRetired" class="pill">0</span></button>
               <button data-dglane="observing" data-tip="闸门一宽进收录的潜龙候选（当日涨停 / 触板 / 首板 / 炸板），尚未经过次日验证；或当前处于情绪冰点，一律只观察不提示。"><span id="dgLaneObsLabel">只观察</span> <span id="dgCntObserve" class="pill">0</span></button>
             </div>
@@ -1872,7 +2198,7 @@
                   <th>代码</th><th>名称</th><th class="num">得分</th>
                   <th class="num">连板</th><th class="num">炸板</th>
                   <th>行业/题材</th><th>阶段</th><th class="num">现价</th><th class="num">涨幅</th>
-                  <th>盘中</th>
+                  <th>盘中</th><th>持仓</th>
                 </tr></thead>
                 <tbody id="dgTable"></tbody>
               </table>
@@ -1884,21 +2210,25 @@
             <div id="dgMatrix" class="dg-matrix-wrap"></div>
           </div>
         </div>
-        <div class="panel">
+        <div class="panel dg-right">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <h3 id="dgDetailTitle" style="margin:0">标的详情 · 四支柱打分</h3>
             <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
               <button class="mini-btn" id="dgFullInfo" title="弹窗查看完整档案（基本信息 / 财务 / 研报 / 深度研究档案）；AI 解读与追问在右下角悬浮按钮">完整档案</button>
+              <button class="mini-btn" id="dgBuildTw" title="从当日涨停池派生明日关注池（零额外东财请求）">建关注池</button>
               <button class="mini-btn" id="dgRunDaily" title="盘后建池+验证（含东财涨停池单次请求）">重建盘后</button>
               <button class="mini-btn" id="dgRefresh" title="手动跑一次盘中腾讯快照验证（零东财请求）">刷新盘中</button>
             </div>
           </div>
+          <!-- 盘中盯盘信号流：开启后常驻右栏顶部，命中可挂单/观察自动推上来 -->
+          <div id="dgLiveFeed" class="live-feed"></div>
           <div id="dgViewDetail">
             <div id="dgEmptyDetail" class="empty">点击左侧任一行，查看四支柱得分、晋级理由、盘中轨迹与 K 线；切到「接力矩阵」点格子可看该股当日详情。想了解为什么涨停，点右下角悬浮按钮与 AI 对话。</div>
             <div id="dgDetail" style="display:none">
               <div class="dg-views" id="dgDetailTabs" style="margin:8px 0 10px">
                 <button data-dgtab="analyze" class="active" data-tip="四支柱得分、晋级理由、同题材、盘中轨迹">四支柱</button>
                 <button data-dgtab="plan" data-tip="买点条件、卖出铁律、建议仓位与价格锚，直接对应盘中状态">作战计划</button>
+                <button data-dgtab="m5" data-tip="首板低吸专用的当日 5 分钟承接判定：早盘涨幅/回撤/买盘量比三色判定，10:00 决策点">5min承接</button>
               </div>
               <div id="dgPaneAnalyze">
                 <div id="dgWatchBrief"></div>
@@ -1910,6 +2240,11 @@
                 <div id="dgIntraday" style="margin:10px 0"></div>
               </div>
               <div id="dgPanePlan" style="display:none"></div>
+              <div id="dgPaneM5" style="display:none">
+                <div id="dgM5Verdict"></div>
+                <div id="dgM5Chart" style="margin:10px 0"></div>
+                <div id="dgM5Risk"></div>
+              </div>
               <div id="dgChart" class="chart" style="height:300px"></div>
               <div class="legend" id="dgLegend"></div>
             </div>
@@ -2001,6 +2336,7 @@
           </div>
           <div class="dh-tabs" id="hdTabs">
             <button data-view="chart" class="active">走势图</button>
+            <button data-view="notes">持仓理由</button>
             <button data-view="tracking">跟踪时间轴</button>
           </div>
         </div>
@@ -2009,6 +2345,10 @@
             <div id="hdChartWrap">
               <div id="holdingChart" class="chart" style="height:470px"></div>
               <div class="legend" id="holdingLegend"></div>
+            </div>
+            <div id="hdNotesWrap" style="display:none">
+              <div id="holdNotesHead"></div>
+              <div id="holdNotesTimeline"></div>
             </div>
             <div id="hdTrackingWrap" style="display:none">
               <div id="trackHead"></div>
@@ -2049,6 +2389,36 @@
             <div class="flow-title" style="margin-top:14px">▸ 命中我的自选 / 持仓 <span class="hint">点名称看关键点图</span></div>
             <div id="newsHits"></div>
             <div class="news-note" id="newsNote"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 板块资金雷达：左侧一张因果表，右侧板块理由 / 资讯 / 强势股 5min 承接 -->
+    <section id="tab-radar" class="tab">
+      <div class="two-col focus-layout radar-layout">
+        <div class="panel radar-left">
+          <h3>板块资金雷达 <span class="hint" id="radarHint">加载中…</span></h3>
+          <div class="radar-bar" id="radarBar"></div>
+          <div class="chips" id="radarFilters"></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>板块</th><th>阶段</th><th class="num">今日</th><th class="num">主力净额</th><th class="num">5日</th><th class="num">20日</th><th class="num">强势/涨停</th><th>催化</th></tr></thead>
+              <tbody id="radarTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel radar-right">
+          <div id="radarEmpty" class="empty" style="padding:80px 0">点击左侧板块，查看资金理由、相关资讯与强势股承接</div>
+          <div id="radarDetail" style="display:none">
+            <div id="radarHead"></div>
+            <div id="radarReason"></div>
+            <div id="radarNews"></div>
+            <div class="flow-title" style="margin-top:12px">▸ 近 30 日主力资金</div>
+            <div id="radarChart" class="chart" style="height:196px"></div>
+            <div class="flow-title" style="margin-top:12px">▸ 板块内强势股 <span class="hint">点击看 5min 承接判定</span></div>
+            <div id="radarLeaders"></div>
+            <div id="radarM5"></div>
           </div>
         </div>
       </div>
@@ -2407,6 +2777,8 @@
     realizedMode: 'stock',         // 清仓股口径：stock 按股票聚合 / entry 逐条流水
     realizedData: null,            // /api/holdings/realized 结果
     realizedEntries: [],           // 兜底：stats 里已带的已实现台账（旧后端也能拿到）
+    holdingNotes: [],              // 当前个股的持仓理由时间轴（/api/holdings/{code}/notes）
+    hnEditId: null,                // 正在编辑的理由 id（null=新增模式）
     rzKey: null,                   // 清仓股右侧复盘图当前选中的条目 key
     calMonth: null, calData: null, calPick: null,  // 日历当前月 / 数据 / 选中交易日
     calMode: 'day',                // 盈亏日历视角：day 按交易日 / month 按月 / year 按年
@@ -2567,9 +2939,20 @@
           const prev = i > 0 ? bars[i - 1][1] : b[0];
           const chg = ((b[1] / prev - 1) * 100).toFixed(2);
           const band = bandOf(d, i);
+          // 换手率：逐日原值，日K/周期K都有。个股一定有这一列（旧缓存由后端现补），
+          // 某天缺值就显示「—」，字段位置固定不用重新找；指数/板块没有换手概念，
+          // 整列不出现，避免 "换手 —" 这种噪音。保留两位小数，与东财 f61 口径一致。
+          const hasTr = Array.isArray(d.turnover) && d.turnover.some(v => v != null);
+          const tr = d.turnover && d.turnover[i] != null ? Number(d.turnover[i]) : null;
+          const trTxt = tr == null
+            ? '<span style="color:var(--muted)">—</span>'
+            : `<b style="color:#cfa8ff">${tr.toFixed(2)}%</b>`;
+          // 周/月/年 K 的换手是区间内各日之和，标成「区间换手」避免被当成单日值
+          const trName = d.period ? '区间换手' : '换手';
           return `<b>${dates[i]}</b>　<span style="color:${stageCss(band.stage)}">${band.sub}</span><br/>`
             + `开 ${fmt(b[0])}　收 <b style="color:${b[1] >= b[0] ? C_UP : C_DOWN}">${fmt(b[1])}</b>　高 ${fmt(b[3])}　低 ${fmt(b[2])}<br/>`
-            + `涨跌 ${chg >= 0 ? '+' : ''}${chg}%　量 ${(d.volumes[i] / 1e4).toFixed(0)} 万`;
+            + `涨跌 ${chg >= 0 ? '+' : ''}${chg}%　量 ${(d.volumes[i] / 1e4).toFixed(0)} 万`
+            + (hasTr ? `　${trName} ${trTxt}` : '');
         }
       },
       grid: [
@@ -3206,6 +3589,8 @@
 
     loadFlow();                                  // 行业资金流（异步，不阻塞首屏）
     if (FLOW.pending) { const p = FLOW.pending; FLOW.pending = null; renderFlowChart(p); }
+    loadEtfNat();                                // 国家队资金·宽基 ETF（日频，同异步）
+    if (ETF.pending) { ETF.pending = false; renderEtfChart(); }
   }
 
   // ================= 大盘自选股：增删 + 与左栏等高内部滚动 =================
@@ -3366,7 +3751,7 @@
     const tout = valid.slice(-10).reverse();
     $('#flowIn').innerHTML = tin.map(flowRowHtml).join('');
     $('#flowOut').innerHTML = tout.map(flowRowHtml).join('');
-    $$('.flow-row').forEach(el => {
+    $$('#flowIn .flow-row, #flowOut .flow-row').forEach(el => {
       el.addEventListener('click', () => selectFlow(el.dataset.bk, el.dataset.name));
       el.addEventListener('dblclick', () => gotoFlowSector(flowRowOf(el)));
     });
@@ -3511,6 +3896,171 @@
     ).join('') + (h.source === 'tencent'
       ? `<span style="color:var(--muted)">腾讯口径：今日 / 近5日 / 近20日 累计主力净流入 · 单位：亿元</span>`
       : `<span style="color:var(--muted)">主力净流入 = 超大单 + 大单 · 单位：亿元 · 共 ${days.length} 个交易日</span>`);
+  }
+
+  // ================= 宽基 ETF 资金监控 =================
+  // 二级资金流口径。一级份额那条线已验证不可用：这套数据源里 ETF 总份额三年
+  // 极差只有 1.18%（510300 常年 558~564 亿份），申购赎回被压成 0.1% 的噪声，
+  // 用它判断「国家队买没买」等于编数。所以主信号改用东财 f62 二级主力净额
+  // （同一份数据里单日 -67 亿到 +51 亿，有真实波动），份额仅作参考、不下结论。
+  const ETF = { data: null, loading: false, pending: false };
+
+  // 2026-11-28 下线开关：口径拿不到「国家队净买入」，卡片已从页面撤掉。
+  // 置 false 时连接口都不请求，省一次 /api/market/etf-national 调用。
+  // 后端接口和盘后采集任务都还在跑，历史数据不丢；口径问题解决后改 true、
+  // 再把 #etfNatPanel 的 style="display:none" 去掉即可原地复活。
+  const SHOW_ETF_NAT = false;
+
+  async function loadEtfNat() {
+    if (!SHOW_ETF_NAT) return;
+    if (ETF.data || ETF.loading) return;
+    ETF.loading = true;
+    try {
+      ETF.data = (await api('/api/market/etf-national')) || {};
+      renderEtfNat();
+    } catch (e) {
+      const el = $('#etfNatRows');
+      const msg = String((e && e.message) || e);
+      if (el) el.innerHTML = /404|not found/i.test(msg)
+        ? '<div class="empty" style="padding:10px 0">后端还没重启：当前进程里没有 /api/market/etf-national。重启 8000 后这张卡才有数据</div>'
+        : `<div class="empty" style="padding:10px 0">宽基 ETF 资金加载失败：${he(msg)}</div>`;
+    } finally { ETF.loading = false; }
+  }
+
+  // 亿元带符号。null 显示「—」而不是 0：份额算不出来和「没有申购」是两件事
+  function etfYi(v, digits = 1) {
+    return v == null ? '—' : (v >= 0 ? '+' : '') + (v / 1e8).toFixed(digits);
+  }
+
+  function renderEtfNat() {
+    const d = ETF.data || {};
+    const t = d.totals || {};
+    const rows = d.rows || [];
+    const bar = $('#etfNatBar');
+    const foot = $('#etfNatFoot');
+
+    if (!rows.length) {
+      $('#etfNatRows').innerHTML = `<div class="empty" style="padding:10px 0">${he(d.note || '还没有资金流记录')}</div>`;
+      if (bar) bar.innerHTML = '<span style="color:var(--muted)">首个交易日的盘后 EOD 跑完，就会出现第一条记录</span>';
+      if (foot) foot.textContent = '';
+      return;
+    }
+
+    const c = v => v == null ? 'var(--muted)' : (v >= 0 ? C_UP : C_DOWN);
+    const pct = v => v == null ? '—' : (v >= 0 ? '+' : '') + fmt(v) + '%';
+    // 兼容旧后端（未重启）：它只返回 main，没有 flow/super，别让卡片整列变成「—」
+    if (t.flow == null && t.main != null) t.flow = t.main;
+    rows.forEach(r => { if (r.flow == null) r.flow = r.main; });
+    if (bar) {
+      const sigs = d.signals || [];
+      bar.innerHTML = `<b>${he(d.date)}${d.draft ? ' 盘中' : ' 收盘'}</b>`
+        + '<span class="sep">·</span>宽基加权 '
+        + `<b class="num" style="color:${c(t.chg_w)}">${pct(t.chg_w)}</b>`
+        + '<span class="sep">·</span>二级主力 '
+        + `<b class="num" style="color:${c(t.flow)}" title="超大单 + 大单的净额；正数=主动买盘占优">${etfYi(t.flow)} 亿</b>`
+        + '<span class="sep">·</span>其中超大单 '
+        + `<b class="num" style="color:${c(t.super)}">${etfYi(t.super)} 亿</b>`
+        + (sigs.length
+          ? sigs.map(s => `<span class="sig ${s.level}">${he(s.text)}</span>`).join('')
+          : '')
+        + '<span class="sep">·</span><span style="color:var(--muted);font-size:11px">金额单位：亿元</span>';
+    }
+
+    $('#etfNatRows').innerHTML = rows.map(r => {
+      const tipF = `主力净额 = 超大单 + 大单，占成交额 ${r.main_pct == null ? '—' : fmt(r.main_pct) + '%'}`;
+      const tipS = `超大单净额，占成交额 ${r.super_pct == null ? '—' : fmt(r.super_pct) + '%'}`;
+      return `<div class="flow-row etf-row">
+        <span class="nm">${he(r.name)}<i>${he(r.mgr)}</i></span>
+        <span class="ch" style="color:${c(r.chg)}">${pct(r.chg)}</span>
+        <span class="mv" style="color:${c(r.flow)}" title="${he(tipF)}">${etfYi(r.flow)}</span>
+        <span class="pc" style="color:${c(r.super)}" title="${he(tipS)}">${etfYi(r.super)}</span>
+        <span class="pc" style="color:${c(r.flow5)}">${r.flow5 == null ? '—' : etfYi(r.flow5, 0)}</span>
+      </div>`;
+    }).join('');
+
+    if (foot) {
+      const s5 = t.flow5;
+      foot.innerHTML = `合计规模 <b>${((t.mktcap || 0) / 1e8).toFixed(0)} 亿</b>`
+        + ` · 份额 <b>${((t.shares || 0) / 1e8).toFixed(0)} 亿份</b><span style="color:var(--muted)">（仅参考）</span>`
+        + ` · 二级序列 <b>${d.flow_days || 0}</b> 个交易日`
+        + ` · 今日 ${rows.length} 只合计 <b style="color:${c(t.flow)}">${etfYi(t.flow)} 亿</b>`
+        + (s5 != null ? `、近 5 日 <b style="color:${c(s5)}">${etfYi(s5, 0)} 亿</b>` : '')
+        + '<br><span style="color:#f5c876">份额口径已弃用：这套数据源的 ETF 总份额三年极差仅 1.18%，'
+        + '申赎信息被压成噪声，不能用来判断「国家队有没有买」。本卡只反映二级买卖强弱——'
+        + '正数是主动买盘占优，但分不清是汇金、保险还是套利盘</span>'
+        + '<br>判读阈值：单日 ±80 亿、5 日累计 ±150 亿、逆势承接 30 亿（加权跌超 1% 时的流入）。'
+        + '主力净额 = 超大单 + 大单。上涨日的大额流入属追涨，护盘通常发生在下跌日'
+        + (d.stale ? ` · <span style="color:#f5c876">${he(d.note || '上游失败，显示历史快照')}</span>` : '');
+    }
+    renderEtfChart();
+  }
+
+  function renderEtfChart() {
+    const d = ETF.data || {};
+    const series = d.series || [];
+    const el = $('#etfNatChart');
+    if (!el) return;
+    if (el.clientWidth < 50) { ETF.pending = true; return; }   // 面板隐藏，切回大盘再画
+
+    const inst0 = S.chartsInst['etfNatChart'];
+    if (!series.length) {
+      if (inst0) { try { inst0.dispose(); } catch (e) { /* ignore */ } delete S.chartsInst['etfNatChart']; }
+      el.innerHTML = '<div class="empty" style="padding:26px 0">暂无二级资金流序列（跑一次 jobs.backfill_etf_flow 即可回补 120 日）</div>';
+      return;
+    }
+    // 旧后端给的是份额差序列（字段名 net），画出来会是一条零线，比空白更误导
+    if (!series.some(x => x.flow != null)) {
+      el.innerHTML = '<div class="empty" style="padding:26px 0">后端还没重启，当前进程返回的是旧口径（份额差）。重启 8000 后此图显示二级主力净额</div>';
+      return;
+    }
+    if (el.firstElementChild && el.firstElementChild.classList.contains('empty')) el.innerHTML = '';
+
+    const sum = series.reduce((a, x) => a + (x.flow || 0), 0);
+    const pos = series.filter(x => (x.flow || 0) > 0).length;
+    const head = $('#etfNatHead');
+    if (head) {
+      head.innerHTML = `近 ${series.length} 个交易日 · 宽基二级主力合计`
+        + `<span class="sub">累计 ${etfYi(sum)} 亿 · 净流入 ${pos}/${series.length} 天`
+        + `（正=主动买盘占优，分不清买的是谁）</span>`;
+    }
+
+    let inst = inst0;
+    if (!inst) { inst = echarts.init(el); S.chartsInst['etfNatChart'] = inst; }
+    inst.setOption({
+      animation: false, backgroundColor: 'transparent',
+      grid: { left: 48, right: 12, top: 24, bottom: 22 },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: 'rgba(16,22,32,.94)', borderColor: '#2a3345',
+        textStyle: { color: '#d5dbe6', fontSize: 11 },
+        formatter: ps => {
+          const p = (ps || [])[0];
+          const x = series[p && p.dataIndex];
+          if (!x) return '';
+          return `<b>${x.date}</b><br/>二级主力 <b style="color:${(x.flow || 0) >= 0 ? C_UP : C_DOWN}">`
+            + `${etfYi(x.flow)} 亿</b>`
+            + (x.super == null ? '' : `<br/>其中超大单 ${etfYi(x.super)} 亿`)
+            + (x.chg == null ? '' : `<br/>宽基加权 ${x.chg >= 0 ? '+' : ''}${fmt(x.chg)}%`);
+        }
+      },
+      xAxis: { type: 'category', data: series.map(x => flowDayLabel(x.date)), axisTick: { show: false },
+        axisLine: { lineStyle: { color: CHART.axisLine() } },
+        axisLabel: { color: CHART.axisText(), fontSize: 9, hideOverlap: true } },
+      yAxis: { type: 'value', scale: true,
+        axisLabel: { color: CHART.axisText(), fontSize: 10, formatter: v => v.toFixed(0) },
+        splitLine: { lineStyle: { color: CHART.splitLine() } } },
+      series: [{
+        type: 'bar', barMaxWidth: 18,
+        data: series.map(x => ({
+          value: +(((x.flow || 0) / 1e8).toFixed(2)),
+          itemStyle: { color: (x.flow || 0) >= 0 ? CHART.up() : CHART.down(), opacity: .92 }
+        })),
+        label: { show: series.length <= 10, position: 'top', fontSize: 9, color: CHART.axisText(),
+                 formatter: p => (p.value >= 0 ? '+' : '') + p.value.toFixed(0) },
+        markLine: { symbol: 'none', silent: true, label: { show: false },
+          data: [{ yAxis: 0, lineStyle: { color: '#3a465c', width: 1 } }] }
+      }]
+    }, { notMerge: true });
   }
 
   // ================= 板块 =================
@@ -4636,6 +5186,23 @@
       wrap.style.maxHeight = Math.max(220, Math.round(rH - fixed)) + 'px';
     });
     fitWatchHeight();                           // 大盘自选股面板随窗口变化重新对齐左栏
+    syncFocusHeight();                          // 擒龙两栏锁视口高度（左列表内部滚）
+  }
+
+  // 擒龙（龙头列表 / 明日关注 / 接力矩阵）左右两栏锁在视口内：
+  // 池子几十只时左栏会很长，如果让它自然撑高，整页往下滚之后右栏的 5min 承接
+  // 就跑到屏幕外了。这里把两栏高度都钉在「视口 - 面板顶 - 页脚」，
+  // 左列表和右详情各自内部滚动，看到第 40 只时右边那张图仍在原位。
+  function syncFocusHeight() {
+    const sec = document.getElementById('tab-dragon');
+    const lay = sec && sec.querySelector('.two-col.focus-layout');
+    if (!lay || !sec.classList.contains('active')) return;
+    const top = lay.getBoundingClientRect().top + window.scrollY;
+    const foot = document.querySelector('.footer');
+    // 页脚高度 + 它的上下外边距都要扣掉，否则整页还会多滚出二十来像素
+    const fh = foot ? foot.getBoundingClientRect().height + 26 : 0;
+    const h = Math.max(480, Math.round(window.innerHeight - top - fh - 10));
+    lay.style.setProperty('--dg-h', h + 'px');
   }
 
   // ================= 消息模块（每日重要资讯 → 板块 / 个股影响） =================
@@ -4909,6 +5476,7 @@
       toast(`${d.item.name || code} ${d.created ? '已加入持仓' : '已在持仓，已更新成本/数量'}`);
       if (current === 'holdings') renderHoldingsTab();
       else if (current === 'moves') renderMvTable();      // 异动页只重画本表，别串到关注页
+      else if (current === 'dragon') renderDragonTable(); // 擒龙页重画列表，刷新＋持仓按钮状态
       else renderFocusTab(true);                 // 刷新表格里的按钮状态
     } catch (e) {
       toast('加入失败：' + e.message, true);
@@ -6292,7 +6860,10 @@
     const tabT = $('#hdTabs button[data-view="tracking"]');
     tabT.disabled = !tracked;
     tabT.textContent = tracked ? `跟踪时间轴 (${h.tracking.n_periods || 0})` : '跟踪时间轴（未启动）';
-    if (!tracked) switchHdView('chart');
+    const tabN = $('#hdTabs button[data-view="notes"]');
+    if (tabN) tabN.textContent = '持仓理由';
+    loadHoldingNotes(h.code);
+    if (!tracked) switchHdView(S.hdView === 'notes' ? 'notes' : 'chart');
     bindHdTabs();
 
     $('#hdStop').innerHTML = stopPanelHtml(h);
@@ -6321,6 +6892,114 @@
     }
   }
 
+  // ---- 持仓理由时间轴 ----
+  function hnTime(iso) {
+    if (!iso) return '';
+    const d = String(iso).replace('T', ' ');
+    return d.length > 16 ? d.slice(0, 16) : d;
+  }
+
+  async function loadHoldingNotes(code) {
+    if (!code) return;
+    const box = $('#holdNotesTimeline');
+    if (!box) return;
+    try {
+      S.holdingNotes = (await api('/api/holdings/' + encodeURIComponent(code) + '/notes')) || [];
+      const tabN = $('#hdTabs button[data-view="notes"]');
+      if (tabN) tabN.textContent = `持仓理由 (${S.holdingNotes.length})`;
+      renderHoldingNotes(code);
+    } catch (e) {
+      box.innerHTML = `<div class="hn-empty">持仓理由读取失败：${he(e.message || '未知错误')}</div>`;
+    }
+  }
+
+  function renderHoldingNotes(code) {
+    const head = $('#holdNotesHead');
+    const box = $('#holdNotesTimeline');
+    if (!head || !box) return;
+    const items = S.holdingNotes || [];
+    head.innerHTML = `<div class="hn-head">
+      <span class="hint">记录买入、加仓、减仓与逻辑变化；每次修改都会留痕，可回头看当时的判断。</span>
+    </div>`;
+    const compose = `<div class="hn-compose">
+      <textarea id="hnInput" placeholder="写一条持仓理由，例如：突破年线放量买入，止损设在成本下方 8%…"></textarea>
+      <div class="hn-bar">
+        <span class="hint" id="hnComposeTip">记录会带时间戳，之后可编辑或删除</span>
+        <button class="mini-btn btn-add" id="hnAddBtn" type="button">＋ 添加理由</button>
+      </div>
+    </div>`;
+    const list = items.length
+      ? `<div class="hn-list">` + items.map((n, i) => {
+          const editing = S.hnEditId === n.id;
+          const edited = n.updated_at && n.created_at && n.updated_at !== n.created_at;
+          return `<div class="hn-item ${editing ? 'editing' : ''}" data-id="${he(n.id)}">
+            <div class="hn-meta">
+              <span class="hn-seq">#${items.length - i}</span>
+              <span>${hnTime(n.created_at)}</span>
+              ${edited ? `<span class="hn-edited">编辑于 ${hnTime(n.updated_at)}</span>` : ''}
+              <span class="hn-ops">
+                ${editing ? '' : `<button class="mini-btn hn-edit" type="button">编辑</button>`}
+                <button class="mini-btn btn-del hn-del" type="button">删除</button>
+              </span>
+            </div>
+            ${editing
+              ? `<textarea class="hn-edit-input" data-id="${he(n.id)}">${he(n.text)}</textarea>
+                 <div class="hn-bar" style="margin-top:8px">
+                   <button class="mini-btn hn-save" data-id="${he(n.id)}" type="button">保存</button>
+                   <button class="mini-btn hn-cancel" type="button">取消</button>
+                 </div>`
+              : `<div class="hn-text">${he(n.text)}</div>`}
+          </div>`;
+        }).join('') + `</div>`
+      : `<div class="hn-empty">还没有持仓理由。在上面写一条，记下买入或持有这只票的逻辑。</div>`;
+    box.innerHTML = compose + list;
+
+    const input = $('#hnInput');
+    $('#hnAddBtn').onclick = async () => {
+      const text = (input.value || '').trim();
+      if (!text) { toast('理由不能为空', true); return; }
+      try {
+        S.holdingNotes = await apiSend('/api/holdings/' + encodeURIComponent(code) + '/notes', 'POST', { text });
+        input.value = '';
+        renderHoldingNotes(code);
+        const tabN = $('#hdTabs button[data-view="notes"]');
+        if (tabN) tabN.textContent = `持仓理由 (${S.holdingNotes.length})`;
+        toast('持仓理由已记录');
+      } catch (e) { toast('添加失败：' + e.message, true); }
+    };
+    $$('#holdNotesTimeline .hn-item').forEach(el => {
+      const id = el.dataset.id;
+      const edit = el.querySelector('.hn-edit');
+      const del = el.querySelector('.hn-del');
+      const save = el.querySelector('.hn-save');
+      const cancel = el.querySelector('.hn-cancel');
+      if (edit) edit.onclick = () => { S.hnEditId = id; renderHoldingNotes(code); };
+      if (cancel) cancel.onclick = () => { S.hnEditId = null; renderHoldingNotes(code); };
+      if (save) save.onclick = async () => {
+        const ta = el.querySelector('.hn-edit-input');
+        const text = (ta && ta.value || '').trim();
+        if (!text) { toast('理由不能为空', true); return; }
+        try {
+          S.holdingNotes = await apiSend('/api/holdings/' + encodeURIComponent(code) + '/notes/' + encodeURIComponent(id), 'PUT', { text });
+          S.hnEditId = null;
+          renderHoldingNotes(code);
+          toast('已更新');
+        } catch (e) { toast('更新失败：' + e.message, true); }
+      };
+      if (del) del.onclick = async () => {
+        if (!confirm('确定删除这条持仓理由？删除后不可恢复。')) return;
+        try {
+          S.holdingNotes = await apiSend('/api/holdings/' + encodeURIComponent(code) + '/notes/' + encodeURIComponent(id), 'DELETE');
+          if (S.hnEditId === id) S.hnEditId = null;
+          renderHoldingNotes(code);
+          const tabN = $('#hdTabs button[data-view="notes"]');
+          if (tabN) tabN.textContent = `持仓理由 (${S.holdingNotes.length})`;
+          toast('已删除');
+        } catch (e) { toast('删除失败：' + e.message, true); }
+      };
+    });
+  }
+
   function bindHdTabs() {
     $$('#hdTabs button').forEach(b => {
       b.onclick = () => { if (!b.disabled) switchHdView(b.dataset.view); };
@@ -6331,8 +7010,11 @@
     S.hdView = view;
     $$('#hdTabs button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     $('#hdChartWrap').style.display = view === 'chart' ? 'block' : 'none';
+    const notesWrap = $('#hdNotesWrap');
+    if (notesWrap) notesWrap.style.display = view === 'notes' ? 'block' : 'none';
     $('#hdTrackingWrap').style.display = view === 'tracking' ? 'block' : 'none';
     if (view === 'chart') setTimeout(() => Object.values(S.chartsInst).forEach(i => i && i.resize()), 30);
+    if (view === 'notes' && S.holdingCode) loadHoldingNotes(S.holdingCode);
   }
 
   async function drawHoldingChart(h) {
@@ -8035,7 +8717,11 @@
   // ================= 擒龙 · 双闸门 =================
   const DG = { data: null, lane: 'confirmed', code: null, chart: null,
                date: null, dates: null, evolution: null, view: 'list', matrixSel: null,
-               detailTab: 'analyze', laneByDate: {}, rulesOpen: true };
+               detailTab: 'analyze', laneByDate: {}, rulesOpen: true,
+               tomorrow: null, tomorrowDate: null, m5: null, m5AsOf: '10:00',
+               m5Date: null, mode: 'dragon',
+               // 明日关注：标签数据、筛选态、腾讯快照缓存
+               twItems: [], twVerdicts: {}, twMeta: null, twLive: {}, twFilter: 'all' };
   const DG_LABELS = { confirmed: '确认龙', pending: '晋级未确认', retired: '退位龙', observing: '只观察' };
   // 档位回落的优先顺序：切到某天时若记忆档位为空，依次找有数据的档
   const DG_LANE_ORDER = ['confirmed', 'pending', 'retired', 'observing'];
@@ -8054,14 +8740,709 @@
     return { sealed: '封板', broken: '炸板', weak: '走弱', pending: '未表态' }[state] || '—';
   }
 
-  // 左栏两个视角：龙头列表 / 接力矩阵。右栏永远是详情，不再跟着切。
+  // 左栏三个视角：龙头列表 / 明日关注 / 接力矩阵。右栏永远是详情，不再跟着切。
   function setDragonLeftView(view) {
     DG.view = view;
     $$('#dgLeftViews button').forEach(x => x.classList.toggle('active', x.dataset.dgview === view));
-    const lv = $('#dgViewList'), mv = $('#dgViewMatrix');
+    const lv = $('#dgViewList'), tv = $('#dgViewTomorrow'), mv = $('#dgViewMatrix');
     if (lv) lv.style.display = view === 'list' ? '' : 'none';
+    if (tv) tv.style.display = view === 'tomorrow' ? '' : 'none';
     if (mv) mv.style.display = view === 'matrix' ? '' : 'none';
     if (view === 'matrix') renderDragonMatrix();
+    if (view === 'tomorrow') renderDragonTomorrow();
+    // 盯盘信号流常驻右栏，切视图不用重新拉，只重画一次（当前选中卡片的高亮跟着变）
+    if (typeof paintLiveFeed === 'function') paintLiveFeed();
+  }
+
+  // ---------- 首板低吸 · 明日关注池 ----------
+  async function renderDragonTomorrow(build = false) {
+    const tbody = $('#dgTwTable'), empty = $('#dgTwEmpty'), meta = $('#dgTwMeta');
+    if (!tbody) return;
+    tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">关注池加载中…</td></tr>`;
+    try {
+      const q = build ? '?build=1' : (DG.date ? '?date=' + encodeURIComponent(DG.date) : '');
+      const d = await api('/api/dragon/tomorrow' + q);
+      DG.tomorrow = d || {};
+      DG.tomorrowDate = d && d.date;
+      DG.twItems = (d && d.items) || [];
+      DG.twRemoved = (d && d.removed) || [];
+      DG.twCountAll = (d && (d.count_all != null ? d.count_all : (d.items || []).length)) || 0;
+      DG.twStageMissing = (d && d.stage_missing) || [];
+      DG.twVerdicts = (d && d.verdicts) || {};
+      DG.twMeta = (d && d.verdict_meta) || null;
+      DG.twLive = {};                    // 换池子就清实时快照，避免上一只的现价串过来
+      const items = DG.twItems;
+      bindTwFiltersOnce();
+      // 日期条的选中态跟着「明日关注」的池子走（它平时是按龙头池那天高亮的）
+      const dbox = $('#dgDates');
+      if (dbox && DG.view === 'tomorrow') {
+        dbox.querySelectorAll('[data-dgdate]').forEach(b =>
+          b.classList.toggle('active', b.dataset.dgdate === DG.tomorrowDate));
+      }
+      paintTwMeta();
+      if (empty) empty.style.display = items.length ? 'none' : '';
+      paintTwFilters();
+      paintTwVerdictMeta();
+      paintTwRemovedBar();
+      if (!items.length) {
+        const rc = DG.twRemoved.length;
+        tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">`
+          + (rc ? `池子里 ${rc} 只都被你删掉了，点上方「已删」里的 + 恢复。`
+                : '当日无符合条件的首板。可点右侧「建关注池」重试。')
+          + `</td></tr>`;
+        return;
+      }
+      paintTomorrowRows();
+      // 现价/涨幅用腾讯快照补齐（零东财），限并发 6；结果缓存进 twLive，重绘不丢
+      await fillTomorrowLive();
+      // 上次开着盯盘就自动续上（刷新页面、隔天开盘都不用再点一次）
+      maybeResumeLive();
+      // 换了池子：盯盘开着就立刻按新池子重扫一次，否则右栏还挂着上一个池子的信号
+      if (LIVE.on && LIVE.pool !== DG.tomorrowDate) {
+        LIVE.pool = DG.tomorrowDate;
+        setTimeout(() => tickLive(true), 0);
+      }
+    } catch (e) {
+      tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">读取失败：${he(e.message || '未知错误')}</td></tr>`;
+    }
+  }
+
+  // ---------- 明日关注：T+1 10:00 判定标签 + 标签筛选 ----------
+  // 标签来自后端批量判定（落盘在 watchlist json 的 verdicts），列表只读缓存、零网络。
+  // 挂在股票名第二行而不是新增一列：左栏 8 列本来就挤，再加一列会把名称/行业压到看不清。
+  const TW_FILTERS = ['all', 'buy', 'watch', 'chase', 'abandon', 'pending'];
+
+  function twShortLabel(label) {
+    // 后端 label 形如「放弃 · 早盘杀跌 · 深V反弹」，小色块只放前两段，第三段进 hover
+    return String(label || '').replace(/ · 深V反弹$/, '').replace(/\s*·\s*/g, '·');
+  }
+
+  function twVerdictOf(code) {
+    return (DG.twVerdicts || {})[code] || null;
+  }
+
+  function twSignalOf(code) {
+    const v = twVerdictOf(code);
+    if (!v) return 'pending';
+    const s = v.signal || 'watch';
+    return TW_FILTERS.indexOf(s) >= 0 ? s : 'watch';
+  }
+
+  function twTagHtml(x) {
+    const v = twVerdictOf(x.code);
+    if (!v) {
+      return `<span class="tw-tag t-gray" title="还没有判定结果。点上方「刷新判定」按 T+1 10:00 批量算一次">未判定</span>`;
+    }
+    const cls = { green: 't-green', red: 't-red', amber: 't-amber' }[v.color] || 't-gray';
+    const tip = [v.label, v.reason, v.as_of ? v.as_of + ' 时点' : ''].filter(Boolean).join(' ｜ ');
+    return `<span class="tw-tag ${cls}" title="${he(tip)}">${he(twShortLabel(v.label))}</span>`;
+  }
+
+  function twFilteredItems() {
+    const f = DG.twFilter || 'all';
+    const items = DG.twItems || [];
+    if (f === 'all') return items;
+    return items.filter(x => twSignalOf(x.code) === f);
+  }
+
+  // 阶段徽标：复用全局 .badge.s1~s4 配色（和其他页面的阶段徽标同色），
+  // 细分态直接当文案（S2回调 / S1末 / S4…），连续 3 日没确认的标一个 ?
+  function twStageHtml(x) {
+    const st = Number(x.stage || 0);
+    if (!st) {
+      return `<span class="tw-stg-none" title="这只票还没有日K缓存（不在焦点池/持仓里）。点开它看详情会现场补算，或点上方「补阶段」批量补">—</span>`;
+    }
+    const sub = x.sub || ('S' + st);
+    const pend = !!(x.sub_confirmed && x.sub_confirmed !== sub);
+    const tip = (STAGE_NAME[st] || ('S' + st))
+      + (x.stage_as_of ? ` · 截至 ${x.stage_as_of}` : '')
+      + (pend ? ` · 当日原值 ${sub}，连续 3 日未满，仍按 ${x.sub_confirmed}` : ' · 已连续 3 日确认');
+    return `<span class="badge s${st}" title="${he(tip)}">${he(sub)}</span>`
+      + (pend ? `<sup class="tw-stg-ask" title="待确认：连续 3 日同态才算换阶段（现按 ${he(x.sub_confirmed)}）">?</sup>` : '');
+  }
+
+  function paintTomorrowRows() {
+    const tbody = $('#dgTwTable');
+    if (!tbody) return;
+    const items = twFilteredItems();
+    if (!items.length) {
+      const all = (DG.twItems || []).length;
+      tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">当前标签下没有标的`
+        + (all ? '，点「全部」看全池' : '') + `。</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map(x => {
+      const down = x.downgraded ? ' title="炸板≥3，封板不牢"' : '';
+      const tail = x.note ? `<span class="hint" title="${he(x.note)}">◆</span>` : '';
+      const live = DG.twLive[x.code] || {};
+      const px = live.price != null ? Number(live.price).toFixed(2) : '—';
+      const chg = live.chg != null ? Number(live.chg).toFixed(2) + '%' : '—';
+      return `<tr class="dg-row ${DG.code === x.code ? 'sel' : ''}" data-code="${he(x.code)}">`
+        + `<td>${he(x.code)}</td>`
+        + `<td><div>${he(x.name || '')}${tail}</div>${twTagHtml(x)}</td>`
+        + `<td>${he(x.industry || '')}</td>`
+        + `<td class="tw-stg">${twStageHtml(x)}</td>`
+        + `<td class="num"${down}>${he(x.first_seal || '—')}</td>`
+        + `<td class="num"${down}>${x.zbc ?? '—'}</td>`
+        + `<td class="num tw-px">${px}</td>`
+        + `<td class="num tw-chg ${live.chg != null ? dgChgClass(live.chg) : ''}">${chg}</td>`
+        + `<td class="dg-hold-cell">${holdCell(x.code, x.name, null)}</td>`
+        + `<td class="tw-opcell"><button class="tw-del" data-del="${he(x.code)}"`
+        + ` title="删掉 ${he(x.name || x.code)}：不再参与「刷新判定」与盘中盯盘轮询（可恢复）">删除</button></td>`
+        + `</tr>`;
+    }).join('');
+    tbody.querySelectorAll('tr.dg-row').forEach(tr => {
+      tr.addEventListener('click', () => {
+        tbody.querySelectorAll('tr.dg-row').forEach(x => x.classList.toggle('sel', x === tr));
+        DG.code = tr.dataset.code;
+        renderTomorrowDetail((DG.twItems || []).find(y => y.code === tr.dataset.code)
+                             || { code: tr.dataset.code });
+      });
+    });
+    tbody.querySelectorAll('button.tw-del').forEach(b => b.addEventListener('click', ev => {
+      ev.stopPropagation();               // 别顺手把这一行选中、详情跳走
+      ev.preventDefault();
+      twDeleteStock([b.dataset.del]);
+    }));
+    bindHoldCells('#dgTwTable');
+  }
+
+  function paintTwFilters() {
+    const cnt = { all: 0, buy: 0, watch: 0, chase: 0, abandon: 0, pending: 0 };
+    (DG.twItems || []).forEach(x => {
+      cnt.all++;
+      cnt[twSignalOf(x.code)]++;
+    });
+    $$('#dgTwFilters button').forEach(b => {
+      const n = b.querySelector('.pill');
+      if (n) n.textContent = cnt[b.dataset.twf] != null ? cnt[b.dataset.twf] : 0;
+      b.classList.toggle('active', b.dataset.twf === (DG.twFilter || 'all'));
+    });
+    // 「删掉这一档」批量按钮：只在筛了某一档、且真有票时出现。
+    // 它就是这次删票功能的主用法——先把「放弃」筛出来，一次点掉，再也不会被轮询。
+    const bulk = $('#dgTwBulkDel');
+    if (bulk) {
+      const f = DG.twFilter || 'all';
+      const n = f === 'all' ? 0 : (cnt[f] || 0);
+      bulk.style.display = n ? '' : 'none';
+      bulk.textContent = `删掉这 ${n} 只`;
+      bulk.dataset.n = String(n);
+    }
+    // 「补阶段 N」：只有池里真有票缺日K缓存时才出现，补完自动消失
+    const sb = $('#dgTwStageBtn');
+    if (sb) {
+      const miss = (DG.twStageMissing || []).length;
+      sb.style.display = miss ? '' : 'none';
+      sb.textContent = miss ? `补阶段 ${miss}` : '补阶段';
+      sb.dataset.n = String(miss);
+    }
+  }
+
+  function paintTwVerdictMeta() {
+    const el = $('#dgTwVerdictMeta');
+    if (!el) return;
+    const m = DG.twMeta;
+    if (!m || !m.computed_at) {
+      el.textContent = (m && m.note)
+        || '标签按 T+1 10:00 的 5min 承接判定，点右侧「刷新判定」批量算一次（约 10~20 秒）';
+      return;
+    }
+    el.textContent = `${m.note || ''} · 判定于 ${m.computed_at} · 耗时 ${m.elapsed}s`;
+  }
+
+  async function fillTomorrowLive() {
+    const tbody = $('#dgTwTable');
+    if (!tbody) return;
+    const todo = (DG.twItems || []).filter(x => !DG.twLive[x.code]);
+    let i = 0;
+    const worker = async () => {
+      while (i < todo.length) {
+        const x = todo[i++];
+        try {
+          const q = await api('/api/live/' + encodeURIComponent(x.code));
+          if (!q || q.price == null) continue;
+          DG.twLive[x.code] = { price: q.price, chg: q.chg };
+          const tr = tbody.querySelector('tr.dg-row[data-code="' + x.code + '"]');
+          if (!tr) continue;                     // 被当前筛选挡掉了，缓存留着下次用
+          const px = tr.querySelector('.tw-px'), cg = tr.querySelector('.tw-chg');
+          if (px) px.textContent = Number(q.price).toFixed(2);
+          if (cg) { cg.textContent = (q.chg != null ? Number(q.chg).toFixed(2) + '%' : '—'); cg.className = 'num tw-chg ' + dgChgClass(q.chg); }
+        } catch (e) { /* 单只失败不影响整表 */ }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, todo.length) }, worker));
+  }
+
+  async function refreshTwVerdict() {
+    const btn = $('#dgTwVerdictBtn');
+    if (!btn || btn.disabled) return;
+    const old = btn.textContent;
+    const codes = (DG.twItems || []).map(x => x.code).filter(Boolean);
+    if (!codes.length) return;
+    btn.disabled = true;
+    // 池子大时按 50 只一批：边算边把标签刷出来，不是干等两分钟白屏
+    const CHUNK = 50;
+    const t0 = Date.now();
+    let done = 0;
+    try {
+      for (let i = 0; i < codes.length; i += CHUNK) {
+        const part = codes.slice(i, i + CHUNK);
+        btn.textContent = `判定中 ${done}/${codes.length}`;
+        const r = await apiSend('/api/dragon/tomorrow/verdict?date='
+          + encodeURIComponent(DG.tomorrowDate || '')
+          + '&refresh=1&codes=' + encodeURIComponent(part.join(',')), 'POST');
+        DG.twVerdicts = Object.assign({}, DG.twVerdicts, (r && r.verdicts) || {});
+        DG.twMeta = (r && r.verdict_meta) || DG.twMeta;
+        done += part.length;
+        paintTwFilters(); paintTomorrowRows(); paintTwVerdictMeta();
+        if (DG.twMeta && DG.twMeta.state === 'waiting') break;   // T+1 没到，后面几批不用跑
+      }
+      const m = DG.twMeta || {};
+      if (m.state === 'waiting') toast(m.note || 'T+1 还没到，暂时没有 10:00 数据');
+      else toast(`判定完成：${m.judged || 0}/${m.total || codes.length} 只 · ${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+    } catch (e) {
+      toast('判定失败：' + (e.message || '未知错误'));
+    } finally {
+      btn.disabled = false; btn.textContent = old;
+    }
+  }
+
+  // ---------- 明日关注：手动删票（只留符合自己规则的） ----------
+  // 删掉 = 后端把它写进 excluded 名单，之后「刷新判定」与盘中盯盘都不会再碰它，
+  // 池子重建也不会把它拉回来。前端不另存副本，一律以接口返回的视图为准。
+  function paintTwMeta() {
+    const el = $('#dgTwMeta');
+    if (!el) return;
+    const d = DG.tomorrow || {};
+    const ex = d.excluded || {};
+    const rc = (DG.twRemoved || []).length;
+    el.innerHTML = `<span class="flabel">涨停 ${d.pool_total || 0}</span>`
+      + `<span class="pill">首板 ${(DG.twItems || []).length}</span>`
+      + (rc ? `<span class="pill" title="手动删掉 ${rc} 只，已退出判定与盯盘轮询，可在下面「已删」恢复">已删 ${rc}</span>` : '')
+      + `<span class="hint" title="剔除：一字/秒板 ${ex.yizi || 0} · 连板 ${ex.lianban || 0} · ST ${ex.st || 0} · 北交所 ${ex.bj || 0}">`
+      + `已剔 一字${ex.yizi || 0}/连板${ex.lianban || 0}</span>`
+      + `<span class="hint">${he(d.date || '')} · 供 T+1 低吸</span>`;
+  }
+
+  function paintTwRemovedBar() {
+    const box = $('#dgTwRemovedBar');
+    if (!box) return;
+    const list = DG.twRemoved || [];
+    if (!list.length) {
+      box.classList.remove('on');
+      box.innerHTML = '';
+      return;
+    }
+    box.classList.add('on');
+    const chips = list.map(x => {
+      const tip = [x.industry, x.first_seal ? '首封 ' + x.first_seal : ''].filter(Boolean).join(' · ');
+      return `<span class="tw-rem-chip" title="${he(tip || '已从关注池删除，不再参与判定与轮询')}">`
+        + `${he(x.name || x.code)}<button data-restore="${he(x.code)}" title="恢复到关注池">+</button></span>`;
+    }).join('');
+    box.innerHTML = `<span title="这些票已经退出判定与盯盘轮询，只是留个记录方便随时加回来">已删 ${list.length}</span>`
+      + (list.length > 1
+          ? `<button class="mini-btn" data-restore-all="1" title="把这一天删掉的票全部加回来">全部恢复</button>`
+          : `<span></span>`)
+      + `<span class="tw-rem-chips">${chips}</span>`;
+  }
+
+  // 接口回来的视图统一从这一个口子灌进状态：删、恢复、重建都走它，
+  // 免得三处各写一遍，出现「列表删了但计数没变」这种不一致
+  function applyTwView(d) {
+    if (!d) return;
+    DG.tomorrow = Object.assign({}, DG.tomorrow || {}, d);
+    DG.tomorrowDate = d.date || DG.tomorrowDate;
+    DG.twItems = d.items || [];
+    DG.twRemoved = d.removed || [];
+    DG.twCountAll = d.count_all != null ? d.count_all : DG.twItems.length;
+    if (d.stage_missing) DG.twStageMissing = d.stage_missing;
+    if (d.verdicts) DG.twVerdicts = d.verdicts;
+    if (d.verdict_meta) DG.twMeta = d.verdict_meta;   // 删过票后只数要跟着变，否则提示还写旧的
+    // 实时快照按剩下的池子裁剪，别让已删票的价格一直占着缓存
+    const keep = {};
+    DG.twItems.forEach(x => { if (DG.twLive[x.code]) keep[x.code] = DG.twLive[x.code]; });
+    DG.twLive = keep;
+    // 删掉的正好是右栏正在看的那只 → 收起详情，否则会一直挂着一只不在池里的票
+    if (DG.code && !DG.twItems.some(x => x.code === DG.code)) {
+      DG.code = null;
+      const detail = $('#dgDetail'), emptyD = $('#dgEmptyDetail');
+      if (detail) detail.style.display = 'none';
+      if (emptyD) emptyD.style.display = '';
+    }
+    const empty = $('#dgTwEmpty');
+    if (empty) empty.style.display = DG.twItems.length ? 'none' : '';
+    paintTwMeta();
+    paintTwFilters();
+    paintTomorrowRows();
+    paintTwRemovedBar();
+    paintTwVerdictMeta();
+    // 盯盘开着就立刻按新池子重扫一次，信号流里删掉的那只马上消失
+    if (LIVE.on) tickLive(true);
+  }
+
+  function twNamesOf(codes) {
+    return codes.map(c => {
+      const it = (DG.twItems || []).find(x => x.code === c);
+      return it ? (it.name || c) : c;
+    });
+  }
+
+  async function twDeleteStock(codes) {
+    const lst = (codes || []).filter(Boolean);
+    if (!lst.length) return;
+    const names = twNamesOf(lst);
+    try {
+      const d = await apiSend('/api/dragon/tomorrow/remove?date='
+        + encodeURIComponent(DG.tomorrowDate || '')
+        + '&action=remove&codes=' + encodeURIComponent(lst.join(',')), 'POST');
+      applyTwView(d);
+      toast(`已删除 ${names.slice(0, 3).join('、')}${names.length > 3 ? ` 等 ${names.length} 只` : ''}`
+            + ' · 不再参与判定与盯盘，可在「已删」里恢复');
+    } catch (e) {
+      toast('删除失败：' + (e.message || '未知错误'), true);
+    }
+  }
+
+  async function twRestoreStocks(codes, all = false) {
+    const lst = (codes || []).filter(Boolean);
+    if (!all && !lst.length) return;
+    try {
+      const d = await apiSend('/api/dragon/tomorrow/remove?date='
+        + encodeURIComponent(DG.tomorrowDate || '')
+        + (all ? '&action=clear'
+               : '&action=restore&codes=' + encodeURIComponent(lst.join(','))), 'POST');
+      applyTwView(d);
+      toast(all ? `已全部恢复（${DG.twItems.length} 只在池）` : '已恢复到关注池');
+    } catch (e) {
+      toast('恢复失败：' + (e.message || '未知错误'), true);
+    }
+  }
+
+  // 补阶段：只给缺日K缓存的票抓一次日线并写缓存（后端限 40 只/次），
+  // 补完列表立刻带上 S1~S4 徽标。补不完的留到下次点击，不会一次打爆东财。
+  async function refreshTwStage() {
+    const btn = $('#dgTwStageBtn');
+    const n = Number((btn && btn.dataset.n) || 0);
+    if (!n) { toast('池里每只票都已经有阶段了'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '补算中…'; }
+    try {
+      const d = await apiSend('/api/dragon/tomorrow/stage?date='
+        + encodeURIComponent(DG.tomorrowDate || '') + '&limit=40', 'POST');
+      const f = (d && d.stage_fill) || {};
+      applyTwView(d);
+      const left = ((d && d.stage_missing) || []).length;
+      toast(`已补 ${f.built || 0} 只阶段`
+        + (f.failed && f.failed.length ? `，${f.failed.length} 只抓取失败` : '')
+        + (left ? `；还剩 ${left} 只没缓存，再点一次继续补` : '，全部齐了'));
+    } catch (e) {
+      toast('补阶段失败：' + (e.message || '未知错误'), true);
+    } finally {
+      const b2 = $('#dgTwStageBtn');
+      if (b2) b2.disabled = false;
+      paintTwFilters();
+    }
+  }
+
+  function bindTwFiltersOnce() {
+    const box = $('#dgTwFilters');
+    if (!box || box.dataset.bound) return;
+    box.dataset.bound = '1';
+    box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      DG.twFilter = b.dataset.twf;
+      paintTwFilters();
+      paintTomorrowRows();
+    }));
+    const btn = $('#dgTwVerdictBtn');
+    if (btn) btn.addEventListener('click', refreshTwVerdict);
+    const sbtn = $('#dgTwStageBtn');
+    if (sbtn) sbtn.addEventListener('click', refreshTwStage);
+    // 批量删当前标签下这一档：删完筛选会被清空回「全部」，免得停在一个空标签上
+    const bulk = $('#dgTwBulkDel');
+    if (bulk) bulk.addEventListener('click', () => {
+      const f = DG.twFilter || 'all';
+      const codes = twFilteredItems().map(x => x.code).filter(Boolean);
+      if (!codes.length) return;
+      const fname = (document.querySelector('#dgTwFilters button[data-twf="' + f + '"]') || {}).innerText || f;
+      if (!confirm(`确定把「${fname.trim()}」这 ${codes.length} 只删出关注池？\n\n`
+        + '删掉后「刷新判定」和盘中盯盘都不会再扫它们（省请求），'
+        + '池子重建也不会拉回来；\n留个记录在「已删」里，随时能一只只加回来。')) return;
+      DG.twFilter = 'all';
+      twDeleteStock(codes);
+    });
+    // 「已删」条：点个股的 + 恢复那一只，点「全部恢复」清空这一天
+    const remBar = $('#dgTwRemovedBar');
+    if (remBar) remBar.addEventListener('click', ev => {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      ev.stopPropagation();
+      if (b.dataset.restoreAll) twRestoreStocks([], true);
+      else if (b.dataset.restore) twRestoreStocks([b.dataset.restore]);
+    });
+    const lb = $('#dgLiveBtn');
+    if (lb) lb.addEventListener('click', () => {
+      if (LIVE.on) stopLiveWatch(); else startLiveWatch();
+    });
+  }
+
+  // ---------- 明日关注 · 盘中盯盘（自动轮询） ----------
+  // 和「刷新判定」的分工要说清楚，不然两套数据会打架：
+  //   刷新判定 → 落盘，是复盘缓存（T+1 10:00 那一刻的结论，第二天回看还在）；
+  //   盘中盯盘 → 不落盘，只回答"现在有哪些票值得看"，判定由后端在 10:00 锁定，
+  //              前端只管按节奏轮询 + 把命中的推到右栏。
+  // 轮询间隔自适应：等待/盘前 2 分钟；10:00 前 60 秒（行情在变，每轮要拉全池 5min）；
+  // 10:00 后 30 秒（判定已定格，后端只刷一次腾讯快照，几十毫秒）。
+  const LIVE = { on: false, timer: null, busy: false, data: null, prv: null,
+                 seen: {}, fresh: [], fails: 0, lastAt: null, lastErr: '',
+                 folded: false, pool: null };
+  const LIVE_LS = 'astock.dgLiveWatch';
+  let liveResumed = false;
+
+  function liveSyncBtn() {
+    const btn = $('#dgLiveBtn');
+    if (!btn) return;
+    btn.classList.toggle('on', LIVE.on);
+    btn.textContent = LIVE.on ? '盯盘中 · 停' : '盘中盯盘';
+    btn.dataset.live = LIVE.on ? 'on' : 'off';
+  }
+
+  function liveInterval() {
+    const st = (LIVE.data || {}).state || '';
+    if (st === 'ok') return 30000;
+    if (st === 'warming') return 60000;
+    if (st === 'waiting' || st === 'pre') return 120000;
+    return 60000;
+  }
+
+  function paintLiveFeed() {
+    const box = $('#dgLiveFeed');
+    if (!box) return;
+    box.classList.toggle('on', LIVE.on);
+    if (!LIVE.on) { box.innerHTML = ''; box.classList.remove('live'); return; }
+    const d = LIVE.data || {};
+    const st = d.state || '';
+    box.classList.toggle('live', st === 'ok' || st === 'warming');
+
+    const sigs = d.signals || [], warm = d.warming || [];
+    // 预热期只列位置最高的 8 只：09:40 时全池 30 多只都是「预警」，全铺出来反而没有重点
+    const list = st === 'ok' ? sigs : (st === 'warming' ? warm.slice(0, 8) : []);
+    const t = LIVE.lastAt;
+    const p2 = n => String(n).padStart(2, '0');
+    const at = t ? `${p2(t.getHours())}:${p2(t.getMinutes())}:${p2(t.getSeconds())}` : '—';
+    let note = d.note || '';
+    if (LIVE.busy && !note) note = '扫描中…';
+    if (LIVE.lastErr) note = '扫描失败：' + LIVE.lastErr;
+    const cnt = d.counts || {};
+
+    let head = `<div class="lf-head"><i class="lf-dot"></i><b>盘中盯盘</b>`;
+    head += `<span class="lf-note" title="${he(note)}">${he(note)}</span>`;
+    head += `<span class="lf-btns">`;
+    if (st === 'ok') head += `<span class="pill" style="font-size:10px" title="已扫 ${cnt.scanned || 0} 只 / 命中 ${sigs.length} 只">${sigs.length}/${cnt.scanned || 0}</span>`;
+    else if (st === 'warming' && warm.length) head += `<span class="pill" style="font-size:10px" title="全池 ${warm.length} 只都还不满 5 根 5min K，只列位置最高的 8 只">预热 ${warm.length}</span>`;
+    head += `<button class="mini-btn" data-lf="fold" title="${LIVE.folded ? '展开信号流' : '收起，给下面的 5min 图和日K腾位置'}">${LIVE.folded ? '▸' : '▾'}</button>`;
+    head += `<button class="mini-btn" data-lf="now" title="立刻扫一次，不等下一个轮询周期">刷新</button>`;
+    head += `<button class="mini-btn" data-lf="stop">停</button></span></div>`;
+
+    // 选中某只后自动收起：右栏要同时放信号流 + 5min 承接 + 日K，
+    // 三者叠着必须滚动才能看全 K 线，收起来只剩一行标题就够导航了
+    if (LIVE.folded && list.length) {
+      box.innerHTML = head + `<div class="lf-tip">已收起 · 命中 ${list.length} 只 · ${he(at)} · 点 ▸ 展开</div>`;
+      bindLiveFeed(box);
+      return;
+    }
+
+    let body = '';
+    if (st === 'waiting' || st === 'pre' || st === 'empty') {
+      body = `<div class="lf-empty">${he(note || '等待开盘…')}</div>`;
+    } else if (!list.length) {
+      body = `<div class="lf-empty">本轮没有命中。`
+        + (st === 'ok'
+            ? `已扫 ${cnt.scanned || 0} 只：放弃 ${cnt.abandon || 0} · 追高 ${cnt.chase || 0} · 待判定 ${cnt.pending || 0}。<br/>命中会自己冒上来，不用盯着。`
+            : '还没有满 5 根 5min K，再等几分钟。')
+        + `</div>`;
+    } else {
+      body = list.map(liveCard).join('');
+    }
+    let tip = '';
+    if (st === 'warming') tip = `早盘快照：全池 ${warm.length} 只都不满 5 根 5min K，只列位置最高的 8 只，不下结论；10:00 出正式判定`;
+    else if (st === 'ok' && d.as_of) tip = `判定口径 ${d.as_of}（10:00 后锁定，不再随盘改判）· 每 ${liveInterval() / 1000} 秒刷新现价 · 最后 ${at}`;
+    box.innerHTML = head + `<div class="lf-body">${body}</div>` + (tip ? `<div class="lf-tip">${he(tip)}</div>` : '');
+    bindLiveFeed(box);
+  }
+
+  function bindLiveFeed(box) {
+    box.querySelectorAll('.lf-card').forEach(el => el.addEventListener('click', () => {
+      const code = el.dataset.code;
+      box.querySelectorAll('.lf-card').forEach(x => x.classList.toggle('sel', x === el));
+      const item = (DG.twItems || []).find(x => x.code === code) || { code };
+      LIVE.folded = true;          // 收起，把位置让给 5min 图和日K
+      renderTomorrowDetail(item);
+      paintLiveFeed();
+    }));
+    box.querySelectorAll('[data-lf]').forEach(b => b.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const k = b.dataset.lf;
+      if (k === 'stop') stopLiveWatch();
+      else if (k === 'fold') { LIVE.folded = !LIVE.folded; paintLiveFeed(); }
+      else tickLive(true);
+    }));
+    // 盯盘开着但还没选股时，右下那句「点击左侧任一行」说的不是当前场景，
+    // 换成「点上面的卡片」；选了股就看详情，原提示自然被盖住。
+    const emptyD = $('#dgEmptyDetail');
+    if (emptyD) {
+      if (!emptyD.dataset.orig) emptyD.dataset.orig = emptyD.innerHTML;
+      const noSel = (($('#dgDetail') || {}).style || {}).display === 'none';
+      emptyD.innerHTML = (LIVE.on && noSel)
+        ? '点上面信号流里的任意一只，看它的 5min 承接图与日K；后半段冒出来的新信号会自动排到前面。'
+        : emptyD.dataset.orig;
+    }
+  }
+
+  function liveCard(r) {
+    const cls = { green: 't-green', red: 't-red', amber: 't-amber' }[r.color] || 't-gray';
+    const sel = DG.code === r.code ? ' sel' : '';
+    const fresh = LIVE.fresh.indexOf(r.code) >= 0 ? ' fresh' : '';
+    const n = Number(r.chg);
+    const col = Number.isFinite(n) ? (n > 0 ? 'var(--up)' : (n < 0 ? 'var(--down)' : 'var(--text)')) : 'var(--text)';
+    const px = r.price != null ? Number(r.price).toFixed(2) : '—';
+    const chg = r.chg != null ? (n > 0 ? '+' : '') + n.toFixed(2) + '%' : '';
+    const meta = [];
+    const early = (r.bars_used || 0) < 5;
+    if (r.price_kind === 'close') meta.push(`<span style="color:var(--muted)">收盘</span>`);
+    // 预热期还没到 10:00，标签写「当前」而不是「10:00」，否则 09:40 看会以为时间标错了
+    meta.push(`<span>${early ? '当前' : '10:00'} <b>${pctTxtJs(r.pos_pc)}</b></span>`);
+    if (!early) meta.push(`<span>回撤 <b>${r.early_drop != null ? Number(r.early_drop).toFixed(2) + '%' : '—'}</b></span>`);
+    meta.push(`<span>量比 <b>${r.up_dn != null ? Number(r.up_dn).toFixed(2) : '—'}</b></span>`);
+    meta.push(`<span>挂 <b>${r.hang_price != null ? Number(r.hang_price).toFixed(2) : '—'}</b></span>`);
+    if (r.drift != null) {
+      const dv = Number(r.drift);
+      meta.push(`<span class="${r.weaken ? 'lf-weaken' : ''}">较10:00 <b>${dv > 0 ? '+' : ''}${dv.toFixed(2)}pp</b>${r.weaken ? ' · 已走弱' : ''}</span>`);
+    }
+    return `<div class="lf-card${sel}${fresh}" data-code="${he(r.code)}" title="${he((r.reason || '') + (r.industry ? ' · ' + r.industry : ''))}">`
+      + `<div class="lf-nm"><span class="tw-tag ${cls}">${he(twShortLabel(r.label))}</span>`
+      + `<span class="lf-name">${he(r.name || '')}</span></div>`
+      + `<div class="lf-px" style="color:${col}"><span>${px}</span><small>${he(chg)}</small></div>`
+      + `<div class="lf-meta">${meta.join('')}</div></div>`;
+  }
+
+  async function tickLive(manual = false) {
+    if (!LIVE.on && !manual) return;
+    if (LIVE.busy) return;
+    LIVE.busy = true;
+    paintLiveFeed();
+    try {
+      const q = DG.tomorrowDate ? '?date=' + encodeURIComponent(DG.tomorrowDate) : '';
+      const d = await api('/api/dragon/tomorrow/live' + q);
+      LIVE.data = d || null;
+      LIVE.lastAt = new Date();
+      LIVE.fails = 0;
+      LIVE.lastErr = '';
+      const first = !LIVE.prv;
+      const fresh = [];
+      ((d && d.signals) || []).forEach(s => {
+        const key = s.code + ':' + s.signal;
+        if (!first && !LIVE.seen[key]) fresh.push(s);
+        LIVE.seen[key] = true;
+      });
+      LIVE.prv = ((d && d.signals) || []).map(x => x.code);
+      LIVE.fresh = fresh.map(x => x.code);
+      if (fresh.length) {
+        // 首轮不弹：一开盯盘就十几只，弹了等于噪音。之后只报「新冒出来的」。
+        const buys = fresh.filter(x => x.signal === 'buy');
+        const pick = buys.length ? buys : fresh;
+        LIVE.folded = false;          // 有新东西就展开，别让用户听到提示却看不到
+        toast(`${pick.length} 只新信号：` + pick.slice(0, 3).map(x => x.name).join('、')
+              + (pick.length > 3 ? ` 等 ${pick.length} 只` : ''));
+        setTimeout(() => { LIVE.fresh = []; paintLiveFeed(); }, 4200);
+      }
+      paintLiveFeed();
+    } catch (e) {
+      LIVE.fails++;
+      LIVE.lastErr = (e && e.message) || '扫描失败';
+      paintLiveFeed();
+    } finally {
+      LIVE.busy = false;
+    }
+    scheduleLive();
+  }
+
+  function scheduleLive() {
+    clearTimeout(LIVE.timer);
+    LIVE.timer = null;
+    if (!LIVE.on) return;
+    LIVE.timer = setTimeout(() => { tickLive(); }, liveInterval());
+  }
+
+  async function startLiveWatch(quiet = false) {
+    if (LIVE.on) return;
+    LIVE.on = true;
+    LIVE.busy = false;
+    LIVE.prv = null;
+    LIVE.seen = {};
+    LIVE.fresh = [];
+    LIVE.data = null;
+    LIVE.fails = 0;
+    LIVE.lastErr = '';
+    LIVE.folded = false;
+    LIVE.pool = DG.tomorrowDate;
+    try { localStorage.setItem(LIVE_LS, '1'); } catch (e) {}
+    liveSyncBtn();
+    paintLiveFeed();
+    if (!quiet) toast('盯盘已开启：自动轮询关注池，首次扫描约 15 秒');
+    await tickLive(true);
+  }
+
+  function stopLiveWatch(quiet = false) {
+    if (!LIVE.on) return;
+    LIVE.on = false;
+    clearTimeout(LIVE.timer);
+    LIVE.timer = null;
+    try { localStorage.setItem(LIVE_LS, '0'); } catch (e) {}
+    liveSyncBtn();
+    paintLiveFeed();
+    if (!quiet) toast('盯盘已停止');
+  }
+
+  // 上次开着就在进「明日关注」时自动续上（刷新页面、隔天开盘都不用再点一次）
+  function maybeResumeLive() {
+    if (liveResumed) return;
+    liveResumed = true;
+    let want = '';
+    try { want = localStorage.getItem(LIVE_LS) || ''; } catch (e) {}
+    if (want === '1' && !LIVE.on) startLiveWatch(true);
+  }
+
+  // 明日关注池标的点行：这些是当日首板，没有走擒龙双闸门打分，
+  // 所以右栏不像龙头列表那样渲染四支柱——直接进「5min承接」，
+  // 那才是低吸真正要看的决策面板。
+  function renderTomorrowDetail(item) {
+    const code = (item && item.code) || '';
+    if (!code) return;
+    DG.code = code;
+    DG.mode = 'tomorrow';
+    // 历史关注池要看 T+1 那天的 5min，不能一律取当日
+    DG.m5Date = (DG.tomorrow && DG.tomorrow.t1) || null;
+    const detail = $('#dgDetail'), emptyD = $('#dgEmptyDetail');
+    if (detail) detail.style.display = '';
+    if (emptyD) emptyD.style.display = 'none';
+    const title = $('#dgDetailTitle');
+    if (title) title.textContent = `${(item.name || code)}· 首板低吸 · 5min承接`;
+    // 四支柱 / 作战计划对本池无意义，直接收起页签——注意不能清空 pane 内部节点，
+    // 那会把 #dgScore/#dgBars 等龙头详情要用的容器删掉，切回列表就渲染不出来了。
+    $$('#dgDetailTabs button').forEach(b => {
+      const off = b.dataset.dgtab !== 'm5';
+      b.style.display = off ? 'none' : '';
+    });
+    DG.currentItem = { code, name: item.name || code, industry: item.industry, status: 'first_board' };
+    setDragonDetailTab('m5');
+    // 底部日K也要画：以前这里只切页签不画图，于是框里永远空白（用户反馈"下面日K没渲染"）。
+    // 5min 承接只回答"今天能不能挂单"，位置感（连板高度/均线/前高）必须看日K。
+    drawDragonChart(code);
+    // AI 上下文必须跟着同步：这条路径以前漏了 setAiContext，
+    // 于是右侧明明已经显示「某某·首板低吸」，右下角 AI 却还在说「请先点击列表中的一只标的」。
+    // 首封/炸板/阶段一并带上，AI 才能就"这票几点封的、板牢不牢"作答。
+    setAiContext({ code, name: item.name || code, industry: item.industry,
+                   stage: item.stage, sub: item.sub,
+                   first_seal: item.first_seal, zbc: item.zbc }, 'stock');
   }
 
   function renderDragonTab(force = false, date = null) {
@@ -8072,6 +9453,10 @@
       const q = DG.date ? '?date=' + encodeURIComponent(DG.date) : '';
       api('/api/dragon' + q).then(d => {
         DG.data = d || {};
+        // DG.date 必须跟当前显示的池子日同步：首次加载不传日期时 DG.date 是 null，
+        // 而日期按钮的选中态读的是 DG.data.date —— 不同步会出现「点了别的日期没反应」
+        // （被 d === cur 直接 return），明日关注也会丢掉日期参数落到默认日。
+        if (d && d.date) DG.date = d.date;
         // 档位按「池子日」各记各的，不能沿用上一天的：从待验证的新池（314 只全是
         // 「只观察」）切回历史日时，档位若还停在 observing，而历史日的 observing
         // 通常是 0 → 列表空空，看起来就像「回不到那天的龙头池」。
@@ -8087,7 +9472,7 @@
         renderDragonTable();
       }).catch(e => {
         const tbody = $('#dgTable');
-        if (tbody) tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">读取失败：${he(e.message || '未知错误')}</td></tr>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted)">读取失败：${he(e.message || '未知错误')}</td></tr>`;
       });
     } else {
       renderDragonMeta();
@@ -8117,6 +9502,13 @@
       }).join('');
       box.querySelectorAll('[data-dgdate]').forEach(b => b.onclick = () => {
         const d = b.dataset.dgdate;
+        // 明日关注视图下点日期 = 换那一天的首板池，不能把人踢回龙头列表
+        if (DG.view === 'tomorrow') {
+          if (d === DG.tomorrowDate) return;
+          DG.date = d; DG.code = null;
+          renderDragonTomorrow();
+          return;
+        }
         if (d === cur) return;
         // 点日期是想看那天的龙头，自动回到列表视角；矩阵本身跨日，不受单日切换影响
         setDragonLeftView('list');
@@ -8389,7 +9781,7 @@
     if (it.status === 'retired') return { label: '等反包', cls: 'wait', tip: '退位龙：次日没晋级、掉队了。不买入，等重新晋级（接力矩阵标 rebound）再二次上车' };
     if (it.status === 'pending') {
       // 晋级 ≠ 确认：还在板上但四支柱不够硬，只能盯回封，不给买入信号
-      const cmin = Number(d.confirm_min ?? 68);
+      const cmin = Number(d.confirm_min ?? 65);
       const sc = it.score;
       const gap = (sc === null || sc === undefined) ? null : cmin - Number(sc);
       return { label: '晋级·待', cls: 'pend',
@@ -8397,7 +9789,7 @@
           + (gap !== null && gap > 0 ? `，差 ${gap} 分` : '')
           + `未达 ${cmin} 门槛 → 不算确认龙。盯是否回封、次日能否再晋级` };
     }
-    if (it.status === 'observe' || d.awaiting_verification) return { label: '待验证', cls: 'wait', tip: '潜龙：等次日验证晋级 + 四支柱≥68 才确认' };
+    if (it.status === 'observe' || d.awaiting_verification) return { label: '待验证', cls: 'wait', tip: '潜龙：等次日验证晋级 + 四支柱≥65 才确认' };
     if (cl) {
       if (cl.state === 'broken') return { label: '炸板·避', cls: 'avoid', tip: '14:45 仍炸板：封板失败，按卖出铁律不接' };
       if (cl.state === 'weak') return { label: '走弱·避', cls: 'avoid', tip: '14:45 走弱（跌破前收 3% 以上）：不接' };
@@ -8420,7 +9812,7 @@
     if (!tbody) return;
     if (empty) empty.style.display = rows.length ? 'none' : '';
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted)">${d.empty ? '还没有擒龙数据，先跑一次盘后建池。' : '本档暂无标的'}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted)">${d.empty ? '还没有擒龙数据，先跑一次盘后建池。' : '本档暂无标的'}</td></tr>`;
       return;
     }
     tbody.innerHTML = rows.map(r => {
@@ -8434,7 +9826,7 @@
       const sd = r.score_detail || {};
       const sdTotal = ['height', 'strength', 'drive', 'money']
         .reduce((a, k) => a + (Number(sd[k]) || 0), 0);
-      const cmin = Number(d.confirm_min ?? 68);
+      const cmin = Number(d.confirm_min ?? 65);
       const sdTip = Object.keys(sd).length
         ? `四支柱 高度${sd.height ?? 0} · 强度${sd.strength ?? 0} · 带动${sd.drive ?? 0} · 资金${sd.money ?? 0}`
           + `（合计 ${sdTotal}，门槛 ${cmin}，${sdTotal >= cmin ? '过线 +' + (sdTotal - cmin) : '差 ' + (cmin - sdTotal) + ' 分'}）`
@@ -8451,7 +9843,8 @@
         + `<td>${r.stage != null ? 'S' + r.stage : '—'}</td>`
         + `<td class="num dg-px">${dgNum((r.quote || {}).price)}</td>`
         + `<td class="num dg-chg ${dgChgClass(chg)}">${chg !== null && chg !== undefined ? dgNum(chg) + '%' : '—'}</td>`
-        + `<td>${intraHtml}</td></tr>`;
+        + `<td>${intraHtml}</td>`
+        + `<td class="dg-hold-cell">${holdCell(r.code, r.name, (r.quote || {}).price)}</td></tr>`;
     }).join('');
     tbody.querySelectorAll('tr.dg-row').forEach(tr => {
       tr.addEventListener('click', () => {
@@ -8460,6 +9853,7 @@
         renderDragonDetail(DG.code);
       });
     });
+    bindHoldCells('#dgTable');
     // 现价/涨幅补缺：后端若跑的是旧代码（current 未带 quote），这里用实时行情接口逐只补齐。
     // /api/live 走腾讯快照、零东财，不会触发限流；限并发 6，逐格更新不整表重绘。
     fillDragonQuotesLive(rows, tbody);
@@ -8600,6 +9994,13 @@
     const it = all.find(x => x.code === code) || fallbackItem;
     if (!it) return;
     DG.currentItem = it;   // 弹窗「完整档案」复用当前标的（含矩阵历史股）
+    // 从「明日关注」切回龙头列表时，恢复四支柱 / 作战计划页签，
+    // 并清掉低吸池专用的 T+1 日期，免得 5min 判定取错日子
+    const wasTomorrow = DG.mode === 'tomorrow';
+    DG.mode = 'dragon';
+    DG.m5Date = null;
+    $$('#dgDetailTabs button').forEach(b => { b.style.display = ''; });
+    if (wasTomorrow && DG.detailTab === 'm5') setDragonDetailTab('analyze');
     const detail = $('#dgDetail');
     const emptyD = $('#dgEmptyDetail');
     if (detail) detail.style.display = '';
@@ -8645,7 +10046,7 @@
       } else {
         // 门槛取自接口的 confirm_min（后端 engines/dragon.py: CONFIRM_MIN），
         // 不在前端硬编码，避免阈值调整后两处对不上。
-        const cmin = Number(d.confirm_min ?? 68);
+        const cmin = Number(d.confirm_min ?? 65);
         const total = Object.keys(plabel).reduce((a, k) => a + (Number(parts[k]) || 0), 0);
         const over = total - cmin;
         // 晋级与否和分数是两道独立的门：没晋级就算 100 分也不能算确认龙，
@@ -8799,9 +10200,22 @@
   function setDragonDetailTab(tab) {
     DG.detailTab = tab;
     $$('#dgDetailTabs button').forEach(b => b.classList.toggle('active', b.dataset.dgtab === tab));
-    const an = $('#dgPaneAnalyze'), pl = $('#dgPanePlan');
+    const an = $('#dgPaneAnalyze'), pl = $('#dgPanePlan'), m5p = $('#dgPaneM5');
     if (an) an.style.display = tab === 'analyze' ? '' : 'none';
     if (pl) pl.style.display = tab === 'plan' ? '' : 'none';
+    if (m5p) m5p.style.display = tab === 'm5' ? '' : 'none';
+    const chart = $('#dgChart');
+    // 5min 页签下收起下方日K：擒龙四支柱详情收起（两张图抢空间没意义）；
+    // 但「明日关注」例外——那里 5min 只回答"今天能不能挂单"，
+    // 位置感（连板高度/均线/前高）还得看下面这张日K，所以保留并照常绘制。
+    const hideK = tab === 'm5' && DG.mode !== 'tomorrow';
+    if (chart) chart.style.display = hideK ? 'none' : '';
+    // 收起时连工具条一起收（否则画布没了只剩一排「日K/周/月/年」按钮悬在空框里）
+    const wrap = chart && chart.closest ? chart.closest('.chartwrap') : null;
+    if (wrap) wrap.style.display = hideK ? 'none' : '';
+    const lg = $('#dgLegend');
+    if (lg) lg.style.display = hideK ? 'none' : '';
+    if (tab === 'm5' && DG.code) renderM5Verdict(DG.code);
     // 反包标记要靠接力矩阵数据，列表视图默认没拉，按需补一次（只读落盘）
     if (tab === 'plan' && !DG.evolution && DG.code) {
       api('/api/dragon/evolution').then(r => {
@@ -8813,6 +10227,213 @@
       }).catch(() => {});
     }
     setTimeout(() => { const c = S.chartsInst.dgChart; if (c) c.resize(); }, 30);
+  }
+
+  // ---------- 首板低吸 · 当日 5min 承接判定 ----------
+  async function renderM5Verdict(code, asOf = null) {
+    const box = $('#dgM5Verdict'), chart = $('#dgM5Chart'), risk = $('#dgM5Risk');
+    if (!box || !code) return;
+    if (asOf) DG.m5AsOf = asOf;
+    box.innerHTML = '<div class="empty" style="padding:30px 0">5min 承接判定中…</div>';
+    if (chart) chart.innerHTML = '';
+    try {
+      // 承接判定取「当日实时」5min（T+1 盘中），不传 date；只有明确回看历史日时才带
+      const q = '?as_of=' + encodeURIComponent(DG.m5AsOf) + (DG.m5Date ? '&date=' + encodeURIComponent(DG.m5Date) : '');
+      const d = await api('/api/m5/' + encodeURIComponent(code) + q);
+      DG.m5 = d;
+      const sig = d.signal || 'watch';
+      const cls = { buy: 'buy', abandon: 'abandon', chase: 'chase', watch: 'watch' }[sig] || 'watch';
+      const m = d.metrics || {};
+      const reasons = (d.reasons || []).map(r => '<li>' + he(r) + '</li>').join('');
+      // 关注池是 T 日盘后生成的，T+1 还没开盘时点进来只有空数据——把话说清楚，
+      // 否则看起来像接口坏了
+      const todayStr = (() => {
+        const n = new Date(), p = x => String(x).padStart(2, '0');
+        return n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
+      })();
+      const future = !!(DG.m5Date && DG.m5Date > todayStr);
+      const errTxt = !d.error ? ''
+        : (future ? `T+1（${DG.m5Date}）尚未开盘，9:35 后自动有数据。`
+                  : d.error);
+      const asofBtns = ['09:35', '10:00', '10:30', '15:00'].map(t =>
+        `<button data-m5asof="${t}" class="${t === DG.m5AsOf ? 'active' : ''}">${t}</button>`).join('');
+      box.innerHTML = `<div class="m5-verdict ${cls}">`
+        + `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">`
+        + `<div class="m5-h">${he(d.label || '—')}</div>`
+        + `<div class="m5-asof">${asofBtns}</div></div>`
+        + `<div class="m5-sub">数据日 ${he(DG.m5Date || '当日')}${DG.m5Date ? '（T+1）' : ''} · 决策时点 ${he(d.as_of || '10:00')} · 只用该时点前的 5min K 线，无未来数据 · 判定 ${d.bars_used || 0} 根</div>`
+        + `<div class="m5-metrics">`
+        + m5Metric('早盘涨幅(开盘→10:00)', pctTxtJs(m.early_ret))
+        + m5Metric('开盘 vs 昨收', pctTxtJs(m.open_gap))
+        + m5Metric('10:00 vs 昨收', pctTxtJs(m.pos_pc))
+        + m5Metric('最深回撤', m.early_drop != null ? m.early_drop.toFixed(2) + '%' : '—')
+        + m5Metric('买盘量比', m.up_dn != null ? m.up_dn.toFixed(2) : '—')
+        + m5Metric('挂单价×1.03', m.hang_price != null ? Number(m.hang_price).toFixed(2) : '—')
+        + (m.after_ret != null ? m5Metric('之后反弹', pctTxtJs(m.after_ret)) : '')
+        + `</div>`
+        + (reasons ? `<ul>${reasons}</ul>` : '')
+        + (errTxt ? `<div class="hint" style="margin-top:8px;color:#f5c876">${he(errTxt)}</div>` : '')
+        + `</div>`;
+      box.querySelectorAll('[data-m5asof]').forEach(b => b.onclick = () => renderM5Verdict(code, b.dataset.m5asof));
+      if (chart) chart.innerHTML = m5Svg(d.bars || [], m, d.prev_close);
+      if (risk) {
+        const r = d.risk || {};
+        risk.className = 'm5-risk' + (r.trigger ? ' on' : '');
+        risk.innerHTML = (r.trigger ? '⚠ ' : '') + he(r.text || '');
+      }
+    } catch (e) {
+      box.innerHTML = `<div class="empty">5min 判定失败：${he(e.message || '未知错误')}</div>`;
+    }
+  }
+
+  function m5Metric(k, v) {
+    return `<div class="m5-metric"><div class="k">${he(k)}</div><div class="v">${he(v)}</div></div>`;
+  }
+
+  // 百分比统一格式：空值给「—」，正数补 + 号，保留两位
+  function pctTxtJs(v) {
+    return v == null ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(2) + '%';
+  }
+
+  // 刻度步长取「好看的数字」（1/2/2.5/5/10 × 10^n），避免出现 20.37 这种读不出来的刻度
+  function m5NiceStep(span, n) {
+    const raw = Math.max(span, 1e-6) / Math.max(1, n);
+    const p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const r = raw / p;
+    return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p;
+  }
+
+  // 纯 SVG 画 5min K 线：左轴标价格、右轴标「较昨收」涨跌百分比，昨收 / 挂单价各自带数值，
+  // 10:00 决策竖线标出当时价与涨幅；单根 K 线悬浮（title）可看开/收/高/低/量。
+  function m5Svg(bars, m, prevClose) {
+    if (!bars || !bars.length) return '<div class="empty">无 5min K 线</div>';
+    const UP = '#ff4d6a', DOWN = '#22c55e';
+    const pc = Number(prevClose) > 0 ? Number(prevClose) : null;
+    const hang = m && m.hang_price != null && Number(m.hang_price) > 0 ? Number(m.hang_price) : null;
+    const W = 560, H = 270, PL = 46, PR = 46, PT = 22, PB = 22;
+    const vh = 44, gap = 8;
+    const priceH = H - PT - PB - vh - gap;
+    const vals = bars.flatMap(b => [b.h, b.l, b.c, b.o]).filter(v => Number.isFinite(v));
+    if (!vals.length) return '<div class="empty">K 线数值异常</div>';
+    let hi = Math.max.apply(null, vals), lo = Math.min.apply(null, vals);
+    const span0 = Math.max(hi - lo, hi * 0.003);
+    // 昨收离走势太远（大幅高开）就不硬拉进坐标，否则 K 线会被压成一条横线
+    const showPc = pc != null && (lo - pc) <= span0 * 1.6 && (hi - pc) <= span0 * 0.6;
+    if (showPc) { hi = Math.max(hi, pc); lo = Math.min(lo, pc); }
+    const pad = Math.max((hi - lo) * 0.12, hi * 0.001);
+    hi += pad; lo -= pad;
+    const x = i => PL + (W - PL - PR) * (i + 0.5) / bars.length;
+    const y = v => PT + priceH * (hi - v) / (hi - lo);
+    const maxV = Math.max.apply(null, bars.map(b => b.v || 0)) || 1;
+    const vbase = PT + priceH + gap + vh;
+    const pctOf = v => (pc ? (v / pc - 1) * 100 : null);
+    const pctTxt = v => { const p = pctOf(v); return p == null ? '' : (p > 0 ? '+' : '') + p.toFixed(2) + '%'; };
+    const pctCol = v => { const p = pctOf(v); return p == null ? 'var(--muted)' : (p > 0 ? UP : (p < 0 ? DOWN : 'var(--muted)')); };
+    const n2 = v => Number(v).toFixed(2);
+    const vTxt = v => { const n = Number(v) || 0; return n >= 1e4 ? (n / 1e4).toFixed(2) + '万手' : Math.round(n) + '手'; };
+
+    // 左价格轴：价格；右轴：同一高度的涨跌幅
+    let step = m5NiceStep(hi - lo, 5), ticks = [];
+    const buildTicks = () => {
+      ticks = [];
+      for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
+    };
+    buildTicks();
+    for (let g = 0; ticks.length > 7 && g < 4; g++) { step *= 2; buildTicks(); }
+
+    let grid = '';
+    ticks.forEach(v => {
+      const gy = parseFloat(y(v).toFixed(1));
+      grid += `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="var(--line)" stroke-width="0.5" stroke-dasharray="2 4"/>`
+        + `<text x="${PL - 6}" y="${(gy + 3.2).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--muted)">${v.toFixed(2)}</text>`;
+      const pt = pctTxt(v);
+      if (pt) grid += `<text x="${W - PR + 6}" y="${(gy + 3.2).toFixed(1)}" font-size="9.5" fill="${pctCol(v)}">${pt}</text>`;
+    });
+
+    // 带底衬的小标签：压到 K 线上也读得清（底衬取面板色，浅色主题跟着变）
+    const tagText = (txt, tx, ty, anchor, color) => {
+      const w = txt.length * 5.5 + 5;
+      const rx = anchor === 'end' ? tx - w : anchor === 'middle' ? tx - w / 2 : tx;
+      return `<rect x="${rx.toFixed(1)}" y="${(ty - 8.6).toFixed(1)}" width="${w.toFixed(1)}" height="11" rx="2" fill="var(--panel)" opacity="0.88"/>`
+        + `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="9" font-weight="600" fill="${color}">${he(txt)}</text>`;
+    };
+
+    // 昨收 / 挂单价两条水平参考线
+    let refs = '';
+    if (showPc) {
+      const py = y(pc).toFixed(1);
+      refs += `<line x1="${PL}" y1="${py}" x2="${W - PR}" y2="${py}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="6 3" opacity="0.9"/>`;
+    }
+    let hangNote = '';
+    if (hang != null) {
+      const hy = y(hang);
+      if (hy >= PT - 1 && hy <= PT + priceH + 1) {
+        refs += `<line x1="${PL}" y1="${hy.toFixed(1)}" x2="${W - PR}" y2="${hy.toFixed(1)}" stroke="#fbbf24" stroke-width="1" stroke-dasharray="3 3" opacity="0.9"/>`
+          + tagText(`挂单 ${n2(hang)}`, W - PR - 4, hy - 4, 'end', '#fbbf24');
+      } else {
+        hangNote = tagText(`挂单 ${n2(hang)} 在区间上方`, W - PR - 4, PT + 9, 'end', '#fbbf24');
+      }
+    }
+
+    // 蜡烛 + 量柱（每根带 title，鼠标悬浮即看得见开收高低与涨跌）
+    const cw = Math.max(3, (W - PL - PR) / bars.length * 0.6);
+    let candles = '';
+    bars.forEach((b, i) => {
+      const cx = x(i), up = b.c >= b.o, col = up ? UP : DOWN;
+      const bh = vh * (b.v || 0) / maxV;
+      const tip = `${b.time}　开${n2(b.o)} 收${n2(b.c)} 高${n2(b.h)} 低${n2(b.l)}\n涨跌 ${pctTxt(b.c) || '—'}　量 ${vTxt(b.v)}`;
+      candles += `<g><title>${he(tip)}</title>`
+        + `<line x1="${cx.toFixed(1)}" y1="${y(b.h).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${y(b.l).toFixed(1)}" stroke="${col}" stroke-width="0.8"/>`
+        + `<rect x="${(cx - cw / 2).toFixed(1)}" y="${Math.min(y(b.o), y(b.c)).toFixed(1)}" width="${cw.toFixed(1)}" height="${Math.max(1, Math.abs(y(b.o) - y(b.c))).toFixed(1)}" fill="${up ? col : 'transparent'}" stroke="${col}" stroke-width="0.8"/>`
+        + `<rect x="${(cx - cw / 2).toFixed(1)}" y="${(vbase - bh).toFixed(1)}" width="${cw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" opacity="0.55"/>`
+        + `</g>`;
+      if (i % 6 === 0 || i === bars.length - 1) {
+        candles += `<text x="${cx.toFixed(1)}" y="${(H - 5).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--muted)">${he(b.time)}</text>`;
+      }
+    });
+
+    // 最高 / 最低那根直接标数值，不用悬浮也知道区间走到哪
+    let hiI = 0, loI = 0;
+    bars.forEach((b, i) => { if (b.h > bars[hiI].h) hiI = i; if (b.l < bars[loI].l) loI = i; });
+    let extremes = '';
+    const hyy = y(bars[hiI].h), lyy = y(bars[loI].l);
+    if (hyy > PT + 13) {
+      extremes += tagText(n2(bars[hiI].h), x(hiI), hyy - 4, 'middle', pctCol(bars[hiI].h));
+    }
+    if (lyy < PT + priceH - 12) {
+      extremes += tagText(n2(bars[loI].l), x(loI), lyy + 10, 'middle', pctCol(bars[loI].l));
+    }
+
+    // 10:00 决策竖线 + 当时的价格与涨幅
+    const di = bars.findIndex(b => b.time >= '10:00');
+    let marker = '';
+    if (di >= 0) {
+      const db = bars[di];
+      const txt = `${db.time} ${n2(db.c)} ${pctTxt(db.c)}`;
+      const toRight = x(di) + 6 + txt.length * 6 < (W - PR);
+      marker = `<line x1="${x(di).toFixed(1)}" y1="${PT}" x2="${x(di).toFixed(1)}" y2="${vbase}" stroke="#5b8cff" stroke-width="1" stroke-dasharray="3 3"/>`
+        + tagText(txt, x(di) + (toRight ? 4 : -4), PT + 9, toRight ? 'start' : 'end', '#5b8cff');
+    }
+
+    // 顶部图例：说明三条线各自是多少钱
+    let lgX = PL + 2, legend = '';
+    const lgItem = (color, txt, dash) => {
+      legend += `<line x1="${lgX.toFixed(1)}" y1="11" x2="${(lgX + 11).toFixed(1)}" y2="11" stroke="${color}" stroke-width="1.4" stroke-dasharray="${dash}"/>`
+        + `<text x="${(lgX + 15).toFixed(1)}" y="14" font-size="9" fill="${color}">${he(txt)}</text>`;
+      lgX += 16 + txt.length * 5.9 + 12;
+    };
+    if (showPc) lgItem('#94a3b8', `昨收 ${n2(pc)}`, '6 3');
+    if (hang != null) lgItem('#fbbf24', `挂单 ${n2(hang)}`, '3 3');
+    lgItem('#5b8cff', '10:00 决策', '3 3');
+
+    const sep = `<line x1="${PL}" y1="${(PT + priceH + gap).toFixed(1)}" x2="${W - PR}" y2="${(PT + priceH + gap).toFixed(1)}" stroke="var(--line)" stroke-width="0.5"/>`;
+    const volTag = `<text x="${PL - 6}" y="${(vbase - 2).toFixed(1)}" text-anchor="end" font-size="8.5" fill="var(--muted)" opacity="0.75">量</text>`;
+
+    return `<svg class="m5-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
+      + legend
+      + `<text x="${W - PR}" y="14" text-anchor="end" font-size="8.5" fill="var(--muted)">右轴 较昨收</text>`
+      + grid + refs + sep + candles + volTag + extremes + marker + hangNote
+      + `</svg>`;
   }
 
   function dgLimitPct(code) {
@@ -9083,9 +10704,301 @@
   }
   // 兜底：从当前右侧详情反推标的，避免个别渲染路径漏调 setAiContext 时出现
   // 「右侧有票、AI 却说请先选择」的错位。优先用模块已维护的当前标的变量。
+  // ================= 板块资金雷达（资金流 → 强势股 → 理由） =================
+  // 后端 15:55 落盘 flow-radar-{date}.json，前端只读；refresh=1 才现算。
+  const RADAR = { date: null, data: null, rows: [], filter: 'all', sel: null,
+                  loading: false, m5Code: null, m5Date: null, m5Row: null, seq: 0 };
+  // 强势股取自 screener 快照，EOD 失败时后端回退到最近一份可用快照，日期可能
+  // 早于雷达日期。下钻 5min 必须按快照日期取数，否则列表显示 T 日收盘涨幅、
+  // 图表画 T+1 走势，用户看到的就是「涨幅和承接对不上」。
+  function radarLeadDate() {
+    return (RADAR.data && RADAR.data.source && RADAR.data.source.screener) || RADAR.date || '';
+  }
+
+  async function loadRadar(force) {
+    if (RADAR.loading && !force) return;
+    RADAR.loading = true;
+    try {
+      const q = force ? '?refresh=1' : (RADAR.date ? '?date=' + encodeURIComponent(RADAR.date) : '');
+      const d = await api('/api/flow-radar' + q);
+      RADAR.data = d;
+      RADAR.date = d.date;
+      RADAR.rows = d.rows || [];
+      renderRadarMeta();
+      renderRadarFilters();
+      renderRadarTable();
+      const r = RADAR.rows.find(x => x.bk === RADAR.sel) || RADAR.rows[0];
+      if (r) selectRadar(r);
+    } catch (e) {
+      const tb = $('#radarTable');
+      if (tb) tb.innerHTML = `<tr><td colspan="8" class="empty">资金雷达加载失败：${he(e.message)}</td></tr>`;
+      toast('资金雷达加载失败：' + e.message, true);
+    } finally { RADAR.loading = false; }
+  }
+
+  function renderRadarTab(force) { loadRadar(!!force); }
+
+  function renderRadarMeta() {
+    const d = RADAR.data || {};
+    const s = d.source || {};
+    const hint = $('#radarHint');
+    if (hint) hint.textContent = `${d.date || '—'} · ${d.count || 0} 个板块 · 资金源 ${s.source || '—'}${s.stale ? '（缓存）' : ''}`
+      + (s.screener && s.screener !== d.date ? ` · 强势股快照 ${s.screener}（非当日）` : '')
+      + ` · 资讯 ${s.news || '—'} · 生成 ${d.generated_at || ''}`;
+    const bar = $('#radarBar');
+    if (!bar) return;
+    bar.innerHTML = '<span>数据日</span>'
+      + `<input type="date" id="radarDate" value="${he(RADAR.date || '')}">`
+      + '<button class="mini-btn" id="radarGo">读取</button>'
+      + '<button class="mini-btn" id="radarRefresh" title="重新计算并落盘">刷新判定</button>'
+      + '<span style="margin-left:auto">红=流入 / 绿=流出 · 单日不算数，看 5/20 日连续性</span>';
+    const go = $('#radarGo');
+    if (go) go.onclick = () => { RADAR.date = $('#radarDate').value; RADAR.sel = null; loadRadar(false); };
+    const rf = $('#radarRefresh');
+    if (rf) rf.onclick = () => { RADAR.sel = null; loadRadar(true); };
+  }
+
+  function renderRadarFilters() {
+    const fs = [['all', '全部'], ['cont', '3/3连续'], ['hard', '硬催化'],
+                ['diverge', '背离'], ['strong', '有强势股']];
+    const el = $('#radarFilters');
+    if (!el) return;
+    el.innerHTML = '<span class="flabel">筛选</span>' + fs.map(([k, v]) =>
+      `<button data-f="${k}" class="${k === RADAR.filter ? 'active' : ''}">${v}</button>`).join('');
+    $$('#radarFilters button').forEach(b => b.onclick = () => {
+      RADAR.filter = b.dataset.f; renderRadarFilters(); renderRadarTable();
+    });
+  }
+
+  function radarRows() {
+    const rs = RADAR.rows || [];
+    if (RADAR.filter === 'cont') return rs.filter(r => String(r.continuity || '').startsWith('3/3'));
+    if (RADAR.filter === 'hard') return rs.filter(r => r.reason && r.reason.kind === 'hard');
+    if (RADAR.filter === 'diverge') return rs.filter(r => r.diverge);
+    if (RADAR.filter === 'strong') return rs.filter(r => r.strong_count > 0);
+    return rs;
+  }
+
+  function renderRadarTable() {
+    const rows = radarRows();
+    const tb = $('#radarTable');
+    if (!tb) return;
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="8" class="empty">无匹配板块</td></tr>'; return; }
+    tb.innerHTML = rows.map(r => {
+      const kind = (r.reason && r.reason.kind) || 'flow';
+      const cls = kind === 'hard' ? 't-red' : kind === 'soft' ? 't-amber'
+        : kind === 'headwind' ? 't-green' : 't-gray';
+      const txt = kind === 'hard' ? '硬催化' : kind === 'soft' ? '软催化'
+        : kind === 'headwind' ? '利空压制' : '无催化';
+      const yi = v => v == null ? '—' : (v / 1e8).toFixed(v >= 1e9 ? 0 : 1) + '亿';
+      return `<tr data-bk="${he(r.bk || '')}" class="${r.bk === RADAR.sel ? 'selected' : ''}">`
+        + `<td>${he(r.name || '')}</td><td>${badge(r.stage, r.sub)}</td>`
+        + `<td class="num ${upDown(r.chg)}">${pct(r.chg)}</td>`
+        + `<td class="num ${upDown(r.main)}">${yi(r.main)}</td>`
+        + `<td class="num ${upDown(r.main5)}">${yi(r.main5)}</td>`
+        + `<td class="num ${upDown(r.main20)}">${yi(r.main20)}</td>`
+        + `<td class="num">${r.strong_count || 0}${r.limit_count ? ' / ' + r.limit_count + '板' : ''}</td>`
+        + `<td><span class="tw-tag ${cls}" title="${he((r.reason && r.reason.headline) || '')}">${txt}</span>`
+        + (r.diverge ? '<span class="tw-tag t-amber" title="资金与价格背离">背离</span>' : '') + '</td></tr>';
+    }).join('');
+    $$('#radarTable tr').forEach(tr => tr.onclick = () => {
+      const r = rows.find(x => x.bk === tr.dataset.bk);
+      if (r) selectRadar(r);
+    });
+  }
+
+  function selectRadar(r) {
+    RADAR.sel = r.bk;
+    RADAR.m5Code = null; RADAR.m5Date = null; RADAR.m5Row = null;
+    markSelected('#radarTable', r.bk);
+    const empty = $('#radarEmpty'), detail = $('#radarDetail');
+    if (empty) empty.style.display = 'none';
+    if (detail) detail.style.display = '';
+    const head = $('#radarHead');
+    if (head) head.innerHTML = `<div style="font-size:14px;font-weight:600;color:var(--soft)">${he(r.name)} `
+      + `${badge(r.stage, r.sub)} <span class="hint">${he(r.position || '')} · RS60 ${fmt(r.rs60, 1)}`
+      + `${r.heat ? ' · 资讯 ' + r.heat.count + ' 条' : ''}</span></div>`;
+    const kind = (r.reason && r.reason.kind) || 'flow';
+    const conf = (r.reason && r.reason.confidence) || 'low';
+    const kindTxt = kind === 'hard' ? '硬催化' : kind === 'soft' ? '软催化'
+      : kind === 'headwind' ? '利空压制' : '无明确催化';
+    const kindCls = kind === 'hard' ? 't-red' : kind === 'soft' ? 't-amber' : 't-gray';
+    const confCls = conf === 'high' ? 't-green' : conf === 'medium' ? 't-amber' : 't-gray';
+    const causes = (r.reason && r.reason.causes) || [];
+    const box = $('#radarReason');
+    if (box) box.innerHTML = '<div class="radar-reason">'
+      + `<div class="hl">${he((r.reason && r.reason.headline) || '')}</div>`
+      + `<div style="margin-top:6px"><span class="tw-tag ${kindCls}">${kindTxt}</span>`
+      + `<span class="tw-tag ${confCls}">置信 ${conf}</span></div>`
+      + (causes.length ? `<ul>${causes.map(c => `<li><b>${he(c.type)}</b>：${he(c.text)}</li>`).join('')}</ul>` : '')
+      + '</div>';
+    const hits = r.news || [];
+    const nb = $('#radarNews');
+    if (nb) {
+      nb.innerHTML = hits.length
+        ? `<div class="flow-title">▸ 相关资讯（${hits.length}） <span class="hint">点击看原文 / 来源</span></div>` + hits.map((h, i) =>
+            `<div class="radar-news-item link" data-i="${i}" title="点击查看来源与完整内容">`
+          + `<span class="tw-tag ${h.impact === '利多' ? 't-red' : h.impact === '利空' ? 't-green' : 't-gray'}">${he(h.impact || '—')}</span> `
+          + `<span class="nt">${he(h.title || '')}</span> <span class="hint">${he(h.category_name || '')} · ${he(h.confidence || '')} · 详情 ↗</span>`
+          + '</div>').join('')
+        : '<div class="hint" style="margin-top:8px">资讯库未命中该板块的明确催化，理由仅按资金与结构给出。</div>';
+      $$('#radarNews .radar-news-item.link').forEach(node => {
+        node.onclick = () => openRadarNews(hits[Number(node.dataset.i)]);
+      });
+    }
+    renderRadarLeaders(r);
+    const m5 = $('#radarM5');
+    if (m5) m5.innerHTML = '';
+    renderRadarChart(r);
+  }
+
+  // 相关资讯点开看完整内容与出处：雷达里原只带标题，正文/来源在 news JSON，
+  // 现由后端随雷达一并发过来。外链只放行 http(s)，不给 javascript: 伪协议机会。
+  function openRadarNews(h) {
+    if (!h) return;
+    const su = u => (typeof u === 'string' && /^(https?:\/\/|\/\/)/i.test(u.trim())) ? he(u.trim()) : '';
+    const tag = (k, v) => v ? `<span class="tw-tag t-gray">${he(k)} ${he(v)}</span>` : '';
+    const para = (t, x) => x ? `<div style="margin-top:8px"><b style="color:var(--soft);font-size:11.5px">${t}</b>`
+      + `<div class="hint" style="line-height:1.8;margin-top:2px">${he(x)}</div></div>` : '';
+    let html = '<div style="font-size:11.5px;color:var(--muted);line-height:1.9">'
+      + tag('影响', h.impact) + tag('置信', h.confidence) + tag('周期', h.horizon)
+      + tag('分类', h.category_name) + tag('时间', h.time) + tag('来源', h.source) + '</div>';
+    html += para('内容摘要', h.summary) + para('影响说明', h.impact_note)
+      + para('传导逻辑', h.logic) + para('板块映射说明', h.note);
+    if ((h.keywords || []).length) {
+      html += '<div style="margin-top:9px">' + h.keywords.map(k => `<span class="news-detail-k">${he(k)}</span>`).join('') + '</div>';
+    }
+    const srcs = (h.sources || []).filter(s => s && (s.url || s.title));
+    if (!srcs.length && h.url) srcs.push({ title: h.title, url: h.url, time: h.time });
+    if (srcs.length) {
+      html += `<div style="margin-top:12px"><b style="color:var(--soft);font-size:11.5px">原始来源（${srcs.length}）</b>`;
+      srcs.forEach(s => {
+        const url = su(s.url);
+        html += `<div class="news-detail-s"><div class="t">`
+          + (url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${he(s.title || '原文')} ↗</a>` : he(s.title || '原文'))
+          + '</div>' + (s.time ? `<div class="x">${he(s.time)}</div>` : '')
+          + (s.snippet ? `<div class="x">${he(s.snippet)}</div>` : '') + '</div>';
+      });
+      html += '</div>';
+    }
+    html += '<div class="hint" style="margin-top:8px">内容由本地资讯自动化产出并做来源映射；外链跳转原始网页。仅供研究参考，不构成买卖建议。</div>';
+    modalHtml({ title: h.title || '资讯详情', html, wide: true, okText: '关闭' });
+  }
+
+  function renderRadarLeaders(r) {
+    const ls = r.leaders || [];
+    const el = $('#radarLeaders');
+    if (!el) return;
+    if (!ls.length) { el.innerHTML = '<div class="hint">当日 screener 未抓到该板块强势股</div>'; return; }
+    const ld = radarLeadDate();
+    const stale = ld && RADAR.date && ld !== RADAR.date;
+    el.innerHTML = (stale
+      ? `<div class="hint" style="margin-bottom:6px;color:#f5c876">强势股为 ${he(ld)} 收盘快照（当日 screener 未产出），5min 承接已按同日对齐；板块资金流为 ${he(RADAR.date)}。</div>`
+      : '')
+      + ls.map(x => `<div class="radar-lead" data-code="${he(x.code)}" data-name="${he(x.name)}" data-chg="${he(x.chg)}">`
+      + `<span class="spot">${he(x.name)}</span><span class="hint">${he(x.code)}</span>`
+      + `<span class="${upDown(x.chg)}">${pct(x.chg)}</span></div>`).join('');
+    $$('#radarLeaders .radar-lead').forEach(node => node.onclick = () => {
+      $$('#radarLeaders .radar-lead').forEach(n => n.classList.toggle('active', n === node));
+      RADAR.m5Code = node.dataset.code;
+      RADAR.m5Date = ld;
+      RADAR.m5Row = { code: RADAR.m5Code, name: node.dataset.name,
+                      industry: r.name, stage: r.stage, sub: r.sub,
+                      lead_chg: Number(node.dataset.chg || 0), lead_date: ld };
+      setAiContext(RADAR.m5Row, 'stock');
+      renderRadarM5(RADAR.m5Code);
+    });
+  }
+
+  async function renderRadarM5(code) {
+    const el = $('#radarM5');
+    if (!el) return;
+    el.innerHTML = `<div class="radar-m5"><div class="loading">${he((RADAR.m5Row || {}).name || '')} 5min 承接判定加载中<span class="dot">●</span></div></div>`;
+    const seq = ++RADAR.seq;
+    // 下钻日期取「强势股快照日」，不是雷达日：列表涨幅来自 screener，5min 必须同期
+    const day = RADAR.m5Date || radarLeadDate() || RADAR.date || '';
+    try {
+      const d = await api(`/api/m5/${encodeURIComponent(code)}?date=${encodeURIComponent(day)}&as_of=10:00`);
+      if (seq !== RADAR.seq) return;
+      const m = d.metrics || {};
+      const reasons = (d.reasons || []).map(x => `<li>${he(x)}</li>`).join('');
+      const row = RADAR.m5Row || {};
+      const bars = d.bars || [];
+      const last = bars.length ? bars[bars.length - 1] : null;
+      const closePct = last && Number(d.prev_close) > 0 ? (last.c / Number(d.prev_close) - 1) * 100 : null;
+      el.innerHTML = '<div class="radar-m5">'
+        + `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">`
+        + `<span style="font-size:13px;font-weight:600;color:var(--soft)">${he(row.name || code)} `
+        + `<span class="hint">${he(code)} · ${he(day || d.date || '')} 10:00 决策时点 · 判定 ${d.bars_used || 0} 根</span></span>`
+        + '<button class="mini-btn" id="radarAi">AI 解读这只 →</button></div>'
+        + `<div class="hint" style="margin-top:5px;line-height:1.65">${he(d.label || '—')}`
+        + (closePct != null ? ` · 当日收盘 <b class="${upDown(closePct)}">${pct(closePct)}</b>（${he(day)}）` : '')
+        + ` · 列表涨幅 ${pct(row.lead_chg)}</div>`
+        + '<div class="hint" style="margin-top:3px;color:var(--muted)">口径：列表涨幅 = 收盘 vs 昨收；下方指标 = 10:00 决策时点 vs 昨收，两者时点不同，不代表数据矛盾。</div>'
+        + '<div class="m5-metrics" style="margin-top:8px">'
+        + m5Metric('早盘涨幅', pctTxtJs(m.early_ret))
+        + m5Metric('开盘 vs 昨收', pctTxtJs(m.open_gap))
+        + m5Metric('10:00 vs 昨收', pctTxtJs(m.pos_pc))
+        + m5Metric('最深回撤', m.early_drop != null ? m.early_drop.toFixed(2) + '%' : '—')
+        + m5Metric('买盘量比', m.up_dn != null ? m.up_dn.toFixed(2) : '—')
+        + '</div>'
+        + (reasons ? `<ul style="margin:6px 0 0;padding-left:16px;font-size:11.5px;color:var(--muted);line-height:1.7">${reasons}</ul>` : '')
+        + `<div style="margin-top:8px;overflow-x:auto">${m5Svg(d.bars || [], m, d.prev_close)}</div>`
+        + (d.error ? `<div class="hint" style="margin-top:6px;color:#f5c876">${he(d.error)}</div>` : '')
+        + '</div>';
+      const ai = $('#radarAi');
+      if (ai) ai.onclick = () => openAiFloat();
+      // 右栏是自己滚的容器，展开的 5min 承接往往在视口下方；不滚过去
+      // 用户会以为「点了没反应 / 显示不全」。把 5min 卡片顶部带到可视区。
+      const box = $('#radarDetail') && $('#radarDetail').closest('.radar-right');
+      if (box && box.scrollTop != null) {
+        const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 8;
+        box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    } catch (e) {
+      if (seq !== RADAR.seq) return;
+      el.innerHTML = `<div class="radar-m5"><div class="empty">5min 判定失败：${he(e.message)}</div></div>`;
+    }
+  }
+
+  async function renderRadarChart(r) {
+    const el = $('#radarChart');
+    if (!el || !r.bk || !window.echarts) return;
+    if (el.clientWidth < 50) { setTimeout(() => { if (el.clientWidth >= 50) renderRadarChart(r); }, 120); return; }
+    let inst = S.chartsInst['radarChart'];
+    if (!inst) { inst = echarts.init(el); S.chartsInst['radarChart'] = inst; }
+    inst.showLoading({ text: '加载中…', color: '#4d8dff', maskColor: 'rgba(0,0,0,0)', fontSize: 11 });
+    try {
+      const h = await api(`/api/market/flow/history?bk=${encodeURIComponent(r.bk)}&days=30`);
+      if (RADAR.sel !== r.bk) return;
+      const days = h.days || [];
+      inst.setOption({
+        animation: false, backgroundColor: 'transparent',
+        grid: { left: 46, right: 12, top: 12, bottom: 22 },
+        tooltip: { trigger: 'axis', backgroundColor: 'rgba(18,24,34,.94)', borderColor: '#2a3345',
+          textStyle: { color: '#d5dbe6', fontSize: 11 },
+          formatter: ps => ps.map(p => `${p.axisValue}<br/>主力 <b style="color:${p.value >= 0 ? C_UP : C_DOWN}">${p.value >= 0 ? '+' : ''}${p.value}亿</b>`).join('') },
+        xAxis: { type: 'category', data: days.map(d => d.date),
+          axisLabel: { color: CHART.axisText(), fontSize: 10 }, axisLine: { lineStyle: { color: CHART.axisLine() } } },
+        yAxis: { type: 'value', axisLabel: { color: CHART.axisText(), fontSize: 10 },
+          splitLine: { lineStyle: { color: CHART.splitLine() } } },
+        series: [{ type: 'bar', barMaxWidth: 12,
+          data: days.map(d => ({ value: d.main == null ? 0 : +(d.main / 1e8).toFixed(2),
+            itemStyle: { color: (d.main || 0) >= 0 ? CHART.up() : CHART.down() } })) }]
+      }, { notMerge: true });
+    } catch (e) {
+      el.innerHTML = `<div class="empty">历史资金流加载失败：${he(e.message)}</div>`;
+    } finally { inst.hideLoading(); }
+  }
+
   function syncAiFromRightPanel() {
     if (AI.row && AI.row.code) return;
-    if (current === 'focus' && S.focusCode) {
+    if (current === 'dragon' && DG.code) {
+      // 擒龙页（龙头列表 / 明日关注）右侧已有详情时直接认它，别让用户再点一次
+      const it = DG.currentItem || {};
+      setAiContext({ code: DG.code, name: it.name || DG.code, industry: it.industry,
+                     stage: it.stage, sub: it.sub }, 'stock', true);
+    } else if (current === 'focus' && S.focusCode) {
       const code = S.focusCode;
       const meta = [...(S.watch || []), ...(S.holdings || []),
                     ...((S.sectorMembers || {}).members || [])].find(x => x.code === code) || {};
@@ -9095,6 +11008,8 @@
       const src = (MVS.data && MVS.data.rows) || (MVS.data && MVS.data.items) || [];
       const r = src.find(x => x.code === MVS.code);
       if (r) setAiContext(r, 'stock', true);
+    } else if (current === 'radar' && RADAR.m5Code && RADAR.m5Row) {
+      setAiContext(RADAR.m5Row, 'stock', true);
     }
   }
   function refreshAiFloat() {
@@ -9175,6 +11090,16 @@
     $$('#dgLeftViews button').forEach(b => b.addEventListener('click', () => setDragonLeftView(b.dataset.dgview)));
     // 右栏详情 tab：四支柱 / 作战计划（K 线图在 tab 外常驻）
     $$('#dgDetailTabs button').forEach(b => b.addEventListener('click', () => setDragonDetailTab(b.dataset.dgtab)));
+    const btw = $('#dgBuildTw');
+    if (btw) btw.addEventListener('click', async () => {
+      btw.disabled = true; const old = btw.textContent; btw.textContent = '生成中…';
+      try {
+        setDragonLeftView('tomorrow');
+        await renderDragonTomorrow(true);
+        toast('关注池已从当日涨停池派生');
+      } catch (e) { toast('生成失败：' + (e.message || '未知错误')); }
+      finally { btw.disabled = false; btw.textContent = old; }
+    });
     const rb = $('#dgRunDaily');
     if (rb) rb.addEventListener('click', async () => {
       rb.disabled = true; const old = rb.textContent; rb.textContent = '运行中…';
@@ -9238,6 +11163,7 @@
     current = name;
     $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     $$('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+    if (name === 'radar') renderRadarTab(false);
     if (name === 'sector') renderSectorTab(false);
     if (name === 'focus') renderFocusTab(false);
     if (name === 'moves') renderMovesTab(false);
@@ -9262,7 +11188,7 @@
   // 这里按 DOM 反查实例重算，再用 ResizeObserver 兜住浏览器全屏布局的不确定时序。
   const CHART_SIZE = new WeakMap();
   let CHART_RESIZE_RAF = 0;
-  const CHART_HOSTS = '.chart, .chart-sub-body, #flowChart, #sfdChart';
+  const CHART_HOSTS = '.chart, .chart-sub-body, #flowChart, #sfdChart, #etfNatChart';
 
   function resizeAllCharts() {
     const seen = new Set();
@@ -9540,7 +11466,7 @@
           switchTab('focus');
           renderFocusTab(true);
         }, 120);
-      } else if (['market', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon'].includes(q)) {
+      } else if (['market', 'radar', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon'].includes(q)) {
         // /?tab=dragon&date=2026-11-26 直达某个池子日（分享 / 验证用）
         const dgDay = q === 'dragon' ? params.get('date') : null;
         if (dgDay) DG.date = dgDay;

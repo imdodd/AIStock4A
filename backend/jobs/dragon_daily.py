@@ -89,6 +89,16 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"   ! 闸门一建池失败：{type(e).__name__}: {e}", flush=True)
             return 1
+
+        # 首板低吸：从同一份涨停池缓存派生明日关注池（零额外东财请求）
+        try:
+            import engine_watchlist as wl
+            w = wl.build(today)
+            ex = w['excluded']
+            print(f"   {today} 明日关注池 {w['count']} 只首板"
+                  f"（剔一字{ex['yizi']}/连板{ex['lianban']}/ST{ex['st']}）", flush=True)
+        except Exception as e:  # noqa: BLE001 关注池失败不影响主流程
+            print(f"   ! 明日关注池派生失败：{type(e).__name__}: {e}", flush=True)
     return 0
 
 

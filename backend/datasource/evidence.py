@@ -112,32 +112,89 @@ def _dump(path: str, obj) -> None:
 
 # ------------------------------------------------------------------ 涨停池
 def zt_pool(day: str, use_cache: bool = True) -> dict:
-    """当日涨停池（整池一次取回，多只复用）：code → {lbc,fbt,lbt,zbc,fund,hybk}"""
+    """当日涨停池（整池一次取回，多只复用）：code → {name,lbc,fbt,lbt,zbc,fund,hybk}
+
+    name 来自东财原始字段 n。此前组装时漏掉该字段，导致同题材涨停列表里
+    只有代码没有名称（常山北明能显示只是因为它恰好也在擒龙池快照里被补上）。
+    老缓存缺 name 的，用 profile 股票名称字典回填，不必重抓接口。
+    """
     path = os.path.join(CACHE_DIR, f"ztpool-{day}.json")
+    out: dict[str, dict] = {}
     if use_cache and os.path.exists(path):
         try:
-            return json.load(open(path, encoding="utf-8"))
+            out = json.load(open(path, encoding="utf-8"))
         except Exception:
-            pass
+            out = {}
+
+    def fill_names(pool: dict[str, dict]) -> bool:
+        """回填缺失的 name，返回是否有改动（有改动则写回缓存）。"""
+        missing = [c for c, v in pool.items() if not v.get("name")]
+        if not missing:
+            return False
+        names = _stock_names()
+        changed = False
+        for c in missing:
+            if c in names:
+                pool[c]["name"] = names[c]
+                changed = True
+        return changed
+
+    if out:
+        if fill_names(out):
+            try:
+                _dump(path, out)
+            except Exception:
+                pass
+        return out
+
     d8 = day.replace("-", "")
     url = (f"{ZT_URL}?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt"
            f"&Pageindex=0&pagesize=300&sort=fbt%3Aasc&date={d8}")
-    out: dict[str, dict] = {}
     try:
         d = json.loads(_get(url))
         for it in ((d.get("data") or {}).get("pool") or []):
             mkt = "sh" if it.get("m") == 1 else "sz"
             code = mkt + str(it.get("c")).zfill(6)
             out[code] = {
+                "name": it.get("n"),
                 "lbc": it.get("lbc"), "fbt": it.get("fbt"), "lbt": it.get("lbt"),
                 "zbc": it.get("zbc"), "fund": it.get("fund"), "hybk": it.get("hybk"),
                 "days": (it.get("zttj") or {}).get("days"),
                 "ct": (it.get("zttj") or {}).get("ct"),
             }
+        fill_names(out)
         _dump(path, out)
     except Exception:
         pass
     return out
+
+
+_STOCK_NAMES_CACHE: dict[str, str] | None = None
+
+
+def _stock_names() -> dict[str, str]:
+    """从 profile 目录读股票代码→名称字典（进程内缓存一次）。"""
+    global _STOCK_NAMES_CACHE
+    if _STOCK_NAMES_CACHE is not None:
+        return _STOCK_NAMES_CACHE
+    names: dict[str, str] = {}
+    try:
+        profile_dir = os.path.join(DATA_DIR, "profile")
+        if os.path.isdir(profile_dir):
+            for fn in os.listdir(profile_dir):
+                if not fn.endswith(".json"):
+                    continue
+                code = fn[:-5]
+                try:
+                    d = json.load(open(os.path.join(profile_dir, fn), encoding="utf-8"))
+                    if d.get("name"):
+                        names[code] = d["name"]
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    _STOCK_NAMES_CACHE = names
+    return names
 
 
 def _hhmmss(v) -> str | None:
@@ -345,7 +402,8 @@ def tx_minute(code: str) -> dict:
 def tx_m5_day(code: str, iso: str) -> dict:
     """腾讯 5 分钟线取某个交易日的历史分时（48 个点），均价用「量加权收盘」近似。
 
-    比东财的 1 分钟粗，但胜在还能用；东财恢复后 trend_on 会优先走 1 分钟。
+    比东财的 1 分钟粗，但胜在还能用；trend_on 对近 5 日仍优先走 1 分钟 trends2，
+    更早日期则直接用本函数，东财 klt=5 退为兜底。
     注意腾讯 m5 的第 8 位不是成交额（试过，算出来的均价离谱），
     所以这里用 Σ(收盘×量)/Σ量 近似均价，与交易所均价误差在千分之几。
     """
@@ -436,7 +494,8 @@ def trend_on(code: str, day: str) -> dict:
 
     两级取数：
       1) trends2 ndays=5 —— 近 5 个交易日有 1 分钟粒度 + 交易所均价（f58），最准；
-      2) 5 分钟 K 线（klt=5, beg=end=该日）—— 更早的日期，48 个点，均价用累计成交额/累计量推算。
+      2) 更早的日期：腾讯 5 分钟线优先，东财 klt=5 仅作兜底（48 个点，均价用
+         量加权收盘近似）。东财 kline 已被 IP 风控反复长熔断，不该再当前置源。
 
     历史日的数据不会再变，所以落盘到 data/intraday/{code}/{date}.json，只算一次。
     """
@@ -478,7 +537,16 @@ def trend_on(code: str, day: str) -> dict:
     except Exception:
         out = None
 
-    # ---- 2) 更早：5 分钟 K 线（东财）----
+    # ---- 2) 更早：腾讯 5 分钟线优先（公开源，不碰东财熔断桶）----
+    if not out:
+        try:
+            t = tx_m5_day(code, iso)
+            if t.get("points"):
+                out = t
+        except Exception:
+            out = None
+
+    # ---- 3) 东财兜底：只有腾讯也没数据时才试，避免给风控续期 ----
     if not out and not _em_trend_down():
         try:
             q = (f"?secid={secid(code)}&klt=5&fqt=1&beg={d8}&end={d8}&lmt=60"
@@ -507,15 +575,6 @@ def trend_on(code: str, day: str) -> dict:
                 _em_trend_trip()
         except Exception:
             _em_trend_trip()
-            out = None
-
-    # ---- 3) 腾讯 5 分钟线兜底（东财掐连接时的备用源）----
-    if not out:
-        try:
-            t = tx_m5_day(code, iso)
-            if t.get("points"):
-                out = t
-        except Exception:
             out = None
 
     if not out:

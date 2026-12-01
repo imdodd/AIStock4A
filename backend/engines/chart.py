@@ -40,6 +40,9 @@ def chart_payload(code, name, rows, series, pivots, signals, keep=250):
         dates=[d["date"] for d in tail],
         bars=[[round(b["open"], 2), round(b["close"], 2), round(b["low"], 2), round(b["high"], 2)] for b in bars],
         volumes=[b["volume"] for b in bars],
+        # 换手率（%）：逐日原值，与 dates/bars 1:1 对齐。缺失留 None，
+        # 前端 tooltip 遇到 None 就不显示这一项，不臆造。
+        turnover=[b.get("turnover") for b in bars],
         pivot_line=pivot_line,
         ma30=[d["ma30"] for d in tail], ma60=[d["ma60"] for d in tail],
         ma120=[d["ma120"] for d in tail], ma250=[d["ma250"] for d in tail],

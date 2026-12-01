@@ -9,8 +9,12 @@
 3. 三档情景估值由本模块**先算好**再交给模型复述，避免模型自己编目标价：
    优先用多家机构研报目标价分布（悲观=最低/中性=中位/乐观=最高），
    机构样本不足时降级为「一致 EPS 分布 × 动态 PE」的平台测算并明确标注。
-4. 重建触发：证据 hash 变化（财报期/分部数据/机构目标价）、重大公告指纹变化、
-   30 天 TTL、手动强制。日常股价波动不重建。
+4. 重建触发（2026-12-01 增量口径）：
+   常驻池 = 3 天一次全量 + 当日异动（涨跌>=8% / 换手>=20% / 公告指纹变化）提前；
+   巡检   = 只认公告指纹变化 + 30 天 TTL，不做完整 hash 检查；
+   页面按需刷新 = 完整 hash 变化（用户主动点才按最新证据重建）。
+   注意：`_stable_hash` 含研报列表/目标价/同业分位等每日滚动字段，
+   只用于页面按需路径，绝不作为常驻池或巡检的自动触发器。
 5. 一份档案两处用：md 的「业绩依赖因素」章 + 结构化 dep.json，
    持仓跟踪 tracking.build_plan() 直接读 dep.json 生成跟踪维度。
 
@@ -46,6 +50,12 @@ TTL_DAYS = 30
 KEEP_VERSIONS = 3
 DAILY_RESIDENT = 40           # 常驻上限：持仓全量 + 关注池 Top20 + 当日重建余量
 DAILY_ONDEMAND = 15           # 其余 60 只在页面点开时按需生成，每日上限
+
+# 2026-12-01 增量策略：常驻池「3 天一次全量 + 当日异动提前触发」。
+# 旧口径每天把 26 只常驻池全量重建，是昨天 LLM 花费的大头之一。
+RESIDENT_FULL_DAYS = 3        # 距上次生成满 3 天才做一次全量刷新
+MOVE_PCT_TRIGGER = 8.0        # 当日涨跌幅绝对值 >= 8% 视为异动，提前重建
+TURNOVER_TRIGGER = 20.0       # 当日换手率 >= 20% 视为异动，提前重建
 
 SECTIONS = [
     ("business", "主营业务与产品原理"),
@@ -353,6 +363,95 @@ def needs_refresh(code: str, ev: dict | None = None) -> tuple[bool, str]:
             return True, "超过 30 天未刷新"
     except Exception:
         return True, "生成时间缺失"
+    return False, ""
+
+
+def resident_due(code: str, ev: dict | None = None) -> tuple[bool, str]:
+    """常驻池是否该重建：3 天一次全量 + 当日异动提前触发。
+
+    与 needs_refresh 的区别：这里**刻意不看** `_stable_hash` 里的研报列表 /
+    目标价 / 同业分位——那些字段每个交易日都滚动，拿它们当触发器会让
+    「3 天一次」形同虚设（2026-11-30 实测 26 只常驻池全部命中重建）。
+
+    触发条件（任一命中）：
+      · 尚无档案 / 生成时间缺失；
+      · 距上次生成 >= RESIDENT_FULL_DAYS（3 天）→ 到期的全量刷新；
+      · 重大公告指纹变化（major_hash）→ 硬催化，立即重建；
+      · 当日涨跌幅绝对值 >= MOVE_PCT_TRIGGER 或换手 >= TURNOVER_TRIGGER → 异动；
+      · 超过 TTL_DAYS（30 天）→ 兜底，任何情况下都重建。
+    """
+    meta = _load_meta(code)
+    if not os.path.exists(_md_path(code)) or not meta:
+        return True, "尚无档案"
+    try:
+        age = datetime.now() - datetime.fromisoformat(meta.get("generated_at") or "")
+    except Exception:
+        return True, "生成时间缺失"
+    if age > timedelta(days=TTL_DAYS):
+        return True, "超过 30 天未刷新"
+    if age >= timedelta(days=RESIDENT_FULL_DAYS):
+        return True, f"距上次生成 {age.days} 天，满 3 天全量刷新"
+    if ev is None:
+        try:
+            ev = evidence(code)          # 只读缓存，不联网刷新
+        except Exception:
+            ev = None
+    if ev:
+        cur = (ev.get("notices") or {}).get("major_hash")
+        if meta.get("major_hash") and cur and cur != meta.get("major_hash"):
+            return True, "重大公告指纹变化"
+        # 异动只认「新鲜快照」：EOD 失败时缓存可能停在几天前，拿旧涨跌幅当
+        # 「当日异动」会天天误触发重建。快照时间来自 basic.time（YYYYMMDDHHMMSS）。
+        b = ev.get("basic") or {}
+        snap = str(b.get("time") or "")
+        fresh = False
+        if len(snap) >= 8:
+            try:
+                snap_day = datetime.strptime(snap[:8], "%Y%m%d")
+                fresh = (datetime.now() - snap_day).days <= 1
+            except ValueError:
+                fresh = False
+        if fresh:
+            try:
+                chg = abs(float(b.get("chg_pct") or 0))
+                tr = float(b.get("turnover") or 0)
+            except (TypeError, ValueError):
+                chg = tr = 0.0
+            if chg >= MOVE_PCT_TRIGGER:
+                return True, f"当日异动 涨跌 {chg:.1f}%"
+            if tr >= TURNOVER_TRIGGER:
+                return True, f"当日换手 {tr:.1f}% 异动"
+    return False, ""
+
+
+def ttl_expired(code: str) -> bool:
+    """只查 meta 的 30 天 TTL，纯本地零网络，供巡检对全量档案快速筛一遍。"""
+    meta = _load_meta(code)
+    if not meta or not os.path.exists(_md_path(code)):
+        return False
+    try:
+        return datetime.now() - datetime.fromisoformat(meta.get("generated_at") or "") > timedelta(days=TTL_DAYS)
+    except Exception:
+        return True
+
+
+def maintenance_due(code: str, check_notice: bool = True) -> tuple[bool, str]:
+    """巡检增量判定：只认公告指纹变化 + 30 天 TTL，不再做完整 hash 检查。
+
+    旧口径周一 / --full-check 会对全部已有档案调 `needs_refresh(c, evidence(c))`，
+    而 `_stable_hash` 含研报列表、机构目标价、同业分位等每日滚动字段，几乎必然
+    变化 → 82 只里 44 只被判「需要重建」，是 LLM 费用失控的主因。
+    财报期 / 目标价的自然更新交给常驻池 3 天全量刷新覆盖，不必每天巡检全量打。
+
+    check_notice=False 时只做本地 TTL 检查，不联网，供批量巡检前置筛选。
+    """
+    meta = _load_meta(code)
+    if not os.path.exists(_md_path(code)) or not meta:
+        return False, ""
+    if ttl_expired(code):
+        return True, "超过 30 天未刷新"
+    if check_notice and major_changed(code):
+        return True, "重大公告指纹变化"
     return False, ""
 
 
@@ -725,9 +824,18 @@ def generate(code: str, force: bool = False, kind: str = "ondemand",
         _JOBS[code] = {"state": "running", "started_at": datetime.now().isoformat(timespec="seconds")}
     try:
         ev = evidence(code, refresh=True)
-        need, why = needs_refresh(code, ev)
+        # 分口径判定（2026-12-01）：
+        #   resident  常驻池：3 天一次全量 + 当日异动提前触发，不认每日滚动的 hash
+        #   maintenance 巡检：只认公告指纹变化 + 30 天 TTL
+        #   ondemand  页面手动刷新：沿用完整 hash，用户主动点就按最新证据重建
+        if kind == "resident":
+            need, why = resident_due(code, ev)
+        elif kind == "maintenance":
+            need, why = maintenance_due(code)
+        else:
+            need, why = needs_refresh(code, ev)
         if not force and not need:
-            _JOBS[code] = {"state": "done", "reason": "档案为最新，跳过"}
+            _JOBS[code] = {"state": "done", "reason": why or "档案为最新，跳过"}
             return {"code": code, "skipped": why or "档案为最新"}
         if kind in ("resident", "ondemand") and not _quota(kind):
             _JOBS[code] = {"state": "done", "reason": f"{kind} 日配额已满"}

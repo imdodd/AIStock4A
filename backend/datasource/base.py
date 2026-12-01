@@ -64,6 +64,10 @@ def normalize_nodes(nodes: list[dict]) -> list[dict]:
                 "close": float(close or 0),
                 "volume": float(n.get("volume") or n.get("vol") or 0),
                 "amount": float(n["amount"]) if n.get("amount") not in (None, "") else None,
+                # 换手率（%）原样带下去：日 K 库/长历史缓存里已经回补过（东财 f61），
+                # 以前这里把它丢掉，周/月/年 K 聚合就拿不到换手，
+                # 只能每次重新请求东财（还有 10 分钟冷却，第二个周期就没值了）。
+                "turnover": float(n["turnover"]) if n.get("turnover") not in (None, "") else None,
             }
         except (TypeError, ValueError):
             continue
