@@ -858,8 +858,18 @@
   #dgViewList .table-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
   #dgViewTomorrow .table-wrap::-webkit-scrollbar-track,
   #dgViewList .table-wrap::-webkit-scrollbar-track{background:transparent}
+  /* 接力矩阵：renderDragonMatrix 把表格塞进 #dgMatrix 这一层 wrapper。
+     这层若不是 flex 列容器，.dg-mx-scroll 的 flex:1 + min-height:0 就没有参照，
+     max-height:none 让表格自然撑开，最终被 .panel{overflow:hidden} 裁掉——
+     表现就是表格底部断掉却不出滚动条。列表视图没有这层 wrapper 所以正常。
+     把 wrapper 接进 flex 链条，摘要条固定在顶部，表格自己滚。 */
+  #dgMatrix.dg-matrix-wrap{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden}
+  #dgMatrixSummary{flex:0 0 auto}
   /* 滚动时表头吸顶，翻到第 30 只也知道这一列是什么 */
   #dgViewMatrix .dg-mx-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar{width:8px;height:8px}
+  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
+  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar-track{background:transparent}
   #dgViewTomorrow thead th,#dgViewList thead th{position:sticky;top:0;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
   /* 矮屏（1366×768 这类）把标题说明、chip 间距、面板内边距收紧一点，
