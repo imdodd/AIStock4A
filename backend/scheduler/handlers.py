@@ -104,7 +104,8 @@ def _subprocess(module: str, args: list[str], ctx: dict) -> dict:
     else:
         popen_kw["start_new_session"] = True
     try:
-        p = subprocess.Popen(cmd, cwd=BACKEND, capture_output=True, text=True,
+        p = subprocess.Popen(cmd, cwd=BACKEND, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True,
                              encoding="utf-8", errors="replace", env=env,
                              **popen_kw)
     except Exception as e:                     # 解释器/路径异常，不许打断调度线程
