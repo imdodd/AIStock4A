@@ -39,7 +39,7 @@ import os
 import time
 
 from data_paths import DATA_DIR
-from datasource import nethttp
+from datasource import fallback, nethttp, tushare
 from datasource.sectorflow import CLIST_URL, _get
 
 # 8 只宽基，覆盖大中小盘 + 双创。选的都是同指数里份额最大的那只，
@@ -169,58 +169,103 @@ def _record_flow(day: str, rows: list[dict]) -> None:
 # ---------------------------------------------------------------- 抓取
 
 def _fetch() -> tuple[str, str, list[dict]]:
-    """一次 clist 请求取回全部宽基 ETF。返回 (数据日期, 抓取时刻, rows)。"""
-    fs = ",".join(f"i:{p['secid']}" for p in POOL)
-    q = (f"?pn=1&pz={len(POOL) + 4}&po=1&np=1&fltt=2&invt=2&fid=f3"
-         f"&fs={fs}&fields={FIELDS}")
-    data = (_get(CLIST_URL + q, timeout=10).get("data") or {})
-    diff = data.get("diff") or []
-    if not diff:
-        raise RuntimeError("东财 clist 未返回 ETF 行情")
+    """取回全部宽基 ETF：东财 clist → tushare（fund_daily + fund_share）。
 
-    by_code = {p["code"]: p for p in POOL}
-    rows: list[dict] = []
-    stamps: list[int] = []
-    for x in diff:
-        code = str(x.get("f12") or "").strip()
-        meta = by_code.get(code)
-        if not meta:
-            continue
-        price = _n(x.get("f2"))
-        mktcap = _n(x.get("f20"))
-        ts = _n(x.get("f124"))
-        if ts and ts > 1e9:
-            stamps.append(int(ts))
-        if not price or not mktcap:
-            continue                       # 停牌/缺字段：先不落，免得污染份额序列
-        rows.append({
-            "code": code,
-            "name": meta["name"],
-            "mgr": meta["mgr"],
-            "idx": meta["idx"],
-            "price": round(price, 4),
-            "chg": _n(x.get("f3")),
-            "amount": _n(x.get("f6")),
-            "main": _n(x.get("f62")),
-            "main_pct": _n(x.get("f184")),
-            "main_super": _n(x.get("f66")),
-            "super_pct": _n(x.get("f69")),
-            "main5": _n(x.get("f267")),
-            "mktcap": mktcap,
-            # 份额（份）= 总市值 ÷ 最新价。f20 本身就是「份额 × 最新价」，
-            # 两个数同源自洽，所以这个除法不是估算，是还原。
-            "shares": mktcap / price,
-        })
-    if not rows:
-        raise RuntimeError("ETF 行情字段缺失（price/mktcap 全为空）")
+    返回 (数据日期, 抓取时刻, rows)。东财被掐时 tushare 提供行情与真实份额
+    （不再用市值÷价格倒推），资金流字段留空，页面按「无资金流」显示。
+    """
+    def _em_fetch() -> tuple[str, str, list[dict]]:
+        fs = ",".join(f"i:{p['secid']}" for p in POOL)
+        q = (f"?pn=1&pz={len(POOL) + 4}&po=1&np=1&fltt=2&invt=2&fid=f3"
+             f"&fs={fs}&fields={FIELDS}")
+        data = (_get(CLIST_URL + q, timeout=10).get("data") or {})
+        diff = data.get("diff") or []
+        if not diff:
+            raise RuntimeError("东财 clist 未返回 ETF 行情")
 
-    # 数据日期取行情时间戳（f124）的日期，而不是本地日期：周末/节假日抓到的
-    # 是最近一个交易日的收盘数据，按本地日期落会造出「周六」这条假记录。
-    day = time.strftime("%Y-%m-%d", time.localtime(max(stamps))) if stamps \
-        else time.strftime("%Y-%m-%d")
-    clock = time.strftime("%H:%M", time.localtime(max(stamps))) if stamps else "00:00"
-    rows.sort(key=lambda r: _ORDER.get(r["code"], 99))
-    return day, clock, rows
+        by_code = {p["code"]: p for p in POOL}
+        rows: list[dict] = []
+        stamps: list[int] = []
+        for x in diff:
+            code = str(x.get("f12") or "").strip()
+            meta = by_code.get(code)
+            if not meta:
+                continue
+            price = _n(x.get("f2"))
+            mktcap = _n(x.get("f20"))
+            ts = _n(x.get("f124"))
+            if ts and ts > 1e9:
+                stamps.append(int(ts))
+            if not price or not mktcap:
+                continue                       # 停牌/缺字段：先不落，免得污染份额序列
+            rows.append({
+                "code": code,
+                "name": meta["name"],
+                "mgr": meta["mgr"],
+                "idx": meta["idx"],
+                "price": round(price, 4),
+                "chg": _n(x.get("f3")),
+                "amount": _n(x.get("f6")),
+                "main": _n(x.get("f62")),
+                "main_pct": _n(x.get("f184")),
+                "main_super": _n(x.get("f66")),
+                "super_pct": _n(x.get("f69")),
+                "main5": _n(x.get("f267")),
+                "mktcap": mktcap,
+                # 份额（份）= 总市值 ÷ 最新价。f20 本身就是「份额 × 最新价」，
+                # 两个数同源自洽，所以这个除法不是估算，是还原。
+                "shares": mktcap / price,
+            })
+        if not rows:
+            raise RuntimeError("ETF 行情字段缺失（price/mktcap 全为空）")
+
+        # 数据日期取行情时间戳（f124）的日期，而不是本地日期：周末/节假日抓到的
+        # 是最近一个交易日的收盘数据，按本地日期落会造出「周六」这条假记录。
+        day = time.strftime("%Y-%m-%d", time.localtime(max(stamps))) if stamps \
+            else time.strftime("%Y-%m-%d")
+        clock = time.strftime("%H:%M", time.localtime(max(stamps))) if stamps else "00:00"
+        rows.sort(key=lambda r: _ORDER.get(r["code"], 99))
+        return day, clock, rows
+
+    def _ts_fetch() -> tuple[str, str, list[dict]]:
+        """东财熔断时退 tushare：行情取 fund_daily，份额取真实 fund_share。"""
+        rows: list[dict] = []
+        days: list[str] = []
+        for p in POOL:
+            code = p["code"]
+            try:
+                bars = tushare.fund_daily(code, limit=2)
+                shares = tushare.fund_share(code, days=2)
+            except Exception:                      # noqa: BLE001  单只失败不影响整池
+                continue
+            if not bars:
+                continue
+            last = bars[-1]
+            price = last.get("close") or 0
+            if not price:
+                continue
+            days.append(last["date"])
+            rows.append({
+                "code": code, "name": p["name"], "mgr": p["mgr"], "idx": p["idx"],
+                "price": round(float(price), 4), "chg": None,
+                "amount": last.get("amount"),
+                "main": None, "main_pct": None, "main_super": None,
+                "super_pct": None, "main5": None,
+                "mktcap": None,
+                "shares": (shares[-1].get("shares") if shares else None),
+            })
+        if not rows:
+            raise RuntimeError("tushare 未返回 ETF 行情")
+        day = max(days) if days else time.strftime("%Y-%m-%d")
+        rows.sort(key=lambda r: _ORDER.get(r["code"], 99))
+        return day, "收盘", rows
+
+    value, _src = fallback.first_ok("ETF份额快照", [
+        fallback.Provider("eastmoney", _em_fetch,
+                          available=fallback.em_available("push2.eastmoney.com", "clist")),
+        fallback.Provider("tushare", _ts_fetch, available=tushare.available),
+    ])
+    return value
 
 
 def capture(force: bool = False) -> dict:

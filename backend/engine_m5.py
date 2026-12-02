@@ -39,7 +39,7 @@ import time
 from datetime import datetime
 
 from data_paths import DATA_DIR
-from datasource import nethttp
+from datasource import nethttp, tushare
 
 KLINE_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 TENCENT_M5_URL = "https://ifzq.gtimg.cn/appstock/app/kline/mkline"
@@ -187,6 +187,16 @@ def fetch_bars(code: str, date: str | None = None, timeout: int = 8) -> dict:
     except Exception as e:
         out.update(source="eastmoney",
                    error=f"腾讯不可用（{tx_err}）；东财 {type(e).__name__}: {e}")
+
+    # ---- 第三级：tushare stk_mins（腾讯/东财都拿不到时的统一兜底）----
+    if not out.get("bars"):
+        try:
+            tbars, tprev = tushare.m5_bars(code, day)
+            if tbars:
+                out.update(bars=tbars, prev_close=tprev,
+                           source="tushare-stk_mins", error=None)
+        except Exception as e:  # noqa: BLE001
+            out["error"] = (out.get("error") or "") + f"；tushare {type(e).__name__}: {e}"
 
     _CACHE[key] = (time.time(), out)
     return out

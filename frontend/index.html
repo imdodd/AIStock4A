@@ -3749,9 +3749,13 @@
       el.innerHTML = '<span class="st approx" style="margin-right:6px">腾讯口径</span>'
         + '东财 push2 限流，已切腾讯申万二级（124 个，与本地板块一致）'
         + tip + '　右侧柱图只有「今日 / 近5日 / 近20日」三段，无超大单拆分';
+    } else if (src === 'tushare') {
+      el.innerHTML = '<span class="st approx" style="margin-right:6px">Tushare 口径</span>'
+        + '东财 push2 限流，已切 Tushare 东财资金流（含超大单 / 大单 / 中单 / 小单四档拆分，盘后更新）'
+        + tip + '　右侧柱图为逐日主力资金，口径与东财一致';
     } else {
       el.innerHTML = '数据源：东财申万（496 个一/二/三级）'
-        + tip + '　5 分钟缓存，失败自动切腾讯备源 / 本地快照';
+        + tip + '　5 分钟缓存，失败自动切 Tushare / 腾讯备源 / 本地快照';
     }
   }
 

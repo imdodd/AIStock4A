@@ -45,7 +45,7 @@ from urllib.parse import urlparse
 
 # 2026-11-27 P0：代理判定与 HTTP 出口收敛为全站单一实现。
 # 以前每个模块各写一套 urllib/curl/重试/熔断，导致「一处被封、全链路继续撞」。
-from datasource import nethttp, netproxy
+from datasource import fallback, nethttp, netproxy, tushare
 
 UA = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -299,41 +299,50 @@ def ranking(refresh: bool = False) -> dict:
     返回 {"rows", "source", "stale", "asof", "note", "upstream"}：
       source  eastmoney | tencent | cache
       stale   True 表示不是刚刚实时抓到的（熔断/失败后回落缓存）
-    顺序：东财实时 → 腾讯实时 → 磁盘缓存（东财）→ 磁盘缓存（腾讯）
+    顺序（统一走 datasource.fallback，不再各写一套 try/except）：
+      东财实时 → tushare 东财口径（含四档拆分，盘后更新）→ 腾讯实时 → 磁盘缓存
     """
     t, cached = _MEM["rank"]
     if cached and not refresh and time.time() - t < 300:
         return cached
 
-    # 前置判断只看 clist 这一桶：别的接口族被封不该停掉板块排行
-    blocked = family_blocked("push2.eastmoney.com", "clist")
-    note = ""
-
-    # 1) 东财
-    if not blocked:
+    def em_rank():
         try:
-            rows = _sorted(_em_ranking())
-            out = {"rows": rows, "source": "eastmoney", "stale": False,
-                   "asof": _now(), "note": "", "upstream": upstream_state()}
-            _MEM["rank"] = (time.time(), out)
-            _write_json(RANK_CACHE, {"saved_at": out["asof"], "source": "eastmoney", "rows": rows})
-            return out
-        except Exception as e:  # noqa: BLE001
-            _trip(f"东财 clist {type(e).__name__}: {e}", host="push2.eastmoney.com", family="clist")
+            return _em_ranking()
+        except Exception as e:  # noqa: BLE001  失败要记账，别的进程才能一起静默
+            _trip(f"东财 clist {type(e).__name__}: {e}",
+                  host="push2.eastmoney.com", family="clist")
+            raise
 
-    # 2) 腾讯
+    notes = {
+        "eastmoney": "",
+        "tushare": "东财限流，已切 Tushare 东财口径（含超大单拆分，盘后更新）",
+        "tencent": "东财限流，已切腾讯口径（仅今日/近5日/近20日，无超大单拆分）",
+    }
+    errors: list[str] = []
     try:
-        rows = _sorted(_tx_rows(refresh=refresh))
-        out = {"rows": rows, "source": "tencent", "stale": False, "asof": _now(),
-               "note": "东财限流，已切腾讯口径（仅今日/近5日/近20日，无超大单拆分）",
+        rows, src = fallback.first_ok("板块资金排行", [
+            fallback.Provider("eastmoney", em_rank,
+                              available=fallback.em_available("push2.eastmoney.com", "clist")),
+            fallback.Provider("tushare", tushare.sector_ranking,
+                              available=tushare.available),
+            fallback.Provider("tencent", lambda: _tx_rows(refresh=refresh)),
+        ], errors_out=errors)
+    except fallback.FallbackError as e:
+        note = str(e)
+        rows, src = [], "cache"
+    else:
+        out = {"rows": _sorted(rows), "source": src, "stale": False,
+               "asof": _now(), "note": notes.get(src, ""),
                "upstream": upstream_state()}
+        if errors:
+            out["note"] = (out["note"] + "；" if out["note"] else "") + "；".join(errors[:2])
         _MEM["rank"] = (time.time(), out)
-        _write_json(RANK_CACHE, {"saved_at": out["asof"], "source": "tencent", "rows": rows})
+        _write_json(RANK_CACHE, {"saved_at": out["asof"], "source": src,
+                                 "rows": out["rows"]})
         return out
-    except Exception as e:  # noqa: BLE001
-        note = f"腾讯备源也失败：{type(e).__name__}"
 
-    # 3) 磁盘缓存
+    # 磁盘缓存（最后一道）
     ck = _read_json(RANK_CACHE) or {}
     rows = ck.get("rows") or []
     if rows:
@@ -477,38 +486,61 @@ def history(bk: str, days: int = 30) -> dict:
         return hit[1]
 
     cpath = os.path.join(HIST_CACHE_DIR, f"{bk}.json")
-    if not family_blocked("push2his.eastmoney.com", "fflow"):
-        try:
-            q = (f"?lmt={days}&klt=101&secid=90.{bk}&fields1=f1,f2,f3,f7"
-                 f"&fields2=f51,f52,f53,f54,f55,f56,f57,f61,f62,f63")
-            data = (_get(FFLOW_URL + q).get("data") or {})
-            items = []
-            for line in (data.get("klines") or []):
-                p = line.split(",")
-                if len(p) < 10:
-                    continue
-                items.append({
-                    "date": p[0],
-                    "main": _num(p[1]),          # 主力净流入（元）
-                    "small": _num(p[2]),
-                    "mid": _num(p[3]),
-                    "big": _num(p[4]),
-                    "super": _num(p[5]),
-                    "main_pct": _num(p[6]),      # 主力净占比 %
-                    "super_pct": _num(p[7]),     # 超大单净占比 %
-                    "close": _num(p[8]),         # 板块指数收盘
-                    "chg": _num(p[9]),           # 板块涨跌幅 %
-                })
-            items = items[-days:]
-            if items:
-                out = {"bk": bk, "name": data.get("name"), "source": "eastmoney",
-                       "stale": False, "asof": _now(), "days": items}
-                _MEM["hist"][mkey] = (time.time(), out)
-                _save_hist_cache(cpath, out)
-                return out
+
+    def _em_hist_raw():
+        q = (f"?lmt={days}&klt=101&secid=90.{bk}&fields1=f1,f2,f3,f7"
+             f"&fields2=f51,f52,f53,f54,f55,f56,f57,f61,f62,f63")
+        data = (_get(FFLOW_URL + q).get("data") or {})
+        items = []
+        for line in (data.get("klines") or []):
+            p = line.split(",")
+            if len(p) < 10:
+                continue
+            items.append({
+                "date": p[0],
+                "main": _num(p[1]),          # 主力净流入（元）
+                "small": _num(p[2]),
+                "mid": _num(p[3]),
+                "big": _num(p[4]),
+                "super": _num(p[5]),
+                "main_pct": _num(p[6]),      # 主力净占比 %
+                "super_pct": _num(p[7]),     # 超大单净占比 %
+                "close": _num(p[8]),         # 板块指数收盘
+                "chg": _num(p[9]),           # 板块涨跌幅 %
+            })
+        if not items:
             raise RuntimeError("fflow 返回空")
+        return items[-days:], data.get("name")
+
+    def em_hist():
+        try:
+            return _em_hist_raw()
         except Exception as e:  # noqa: BLE001
-            _trip(f"东财 fflow {type(e).__name__}: {e}", host="push2his.eastmoney.com", family="fflow")
+            _trip(f"东财 fflow {type(e).__name__}: {e}",
+                  host="push2his.eastmoney.com", family="fflow")
+            raise
+
+    try:
+        value, src = fallback.first_ok("板块资金流历史", [
+            fallback.Provider("eastmoney", em_hist,
+                              available=fallback.em_available("push2his.eastmoney.com", "fflow")),
+            fallback.Provider("tushare", lambda: tushare.sector_flow_history(bk, days),
+                              available=tushare.available),
+        ])
+    except fallback.FallbackError:
+        items = []
+    else:
+        if src == "eastmoney":                   # eastmoney 返回 (items, name)
+            items, em_name = value
+        else:
+            items, em_name = value, None
+        out = {"bk": bk, "name": em_name, "source": src,
+               "stale": False, "asof": _now(), "days": items}
+        if src == "tushare":
+            out["note"] = "东财限流，已切 Tushare 东财口径（含四档拆分，盘后更新）"
+        _MEM["hist"][mkey] = (time.time(), out)
+        _save_hist_cache(cpath, out)
+        return out
 
     ck_obj = _read_json(cpath) or {}
     ck = ck_obj.get("data") or {}
@@ -536,9 +568,7 @@ def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
     bk = str(bk or "").strip().upper()
     if not bk.startswith("BK"):
         return []
-    if upstream_state()["blocked"]:
-        return []
-    try:
+    def _em_raw():
         q = (f"?secid=90.{bk}&fields1=f1,f2,f3,f4,f5,f6"
              f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"
              f"&klt=101&fqt=1&lmt={int(limit)}&end=20500101")
@@ -560,19 +590,33 @@ def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
                 "volume": _num(p[5]) or 0,
                 "amount": _num(p[6]),
             })
-        bars.sort(key=lambda x: x["date"])
-        if bars:
-            _MEM["kline_streak"] = 0          # 通了即清零，偶发失败不累积
-            _MEM["kline_last_ok"] = time.time()
-        return bars
-    except Exception as e:  # noqa: BLE001
-        # 2026-11-27 P0 改造：连接层判定与长熔断已统一由 nethttp 处理
-        # （按 host 累计 streak，连续 3 次即 3600s 静默并落盘共享）。
-        # 这里只做两件事：记录原因给上层脚本打印；镜像 streak 供日志观察。
-        msg = f"东财 kline {bk} {type(e).__name__}: {e}"
-        _MEM["last_kline_error"] = msg[:200]
-        _MEM["kline_streak"] = int(nethttp.eastmoney_state().get("streak") or 0)
+        if not bars:
+            raise RuntimeError("eastmoney kline 返回空")
+        return sorted(bars, key=lambda x: x["date"])
+
+    def em_kline():
+        try:
+            return _em_raw()
+        except Exception as e:  # noqa: BLE001
+            msg = f"东财 kline {bk} {type(e).__name__}: {e}"
+            _MEM["last_kline_error"] = msg[:200]
+            _MEM["kline_streak"] = int(nethttp.eastmoney_state().get("streak") or 0)
+            raise
+
+    try:
+        bars, src = fallback.first_ok("板块日K", [
+            fallback.Provider("eastmoney", em_kline,
+                              available=fallback.em_available("push2his.eastmoney.com", "kline")),
+            fallback.Provider("tushare", lambda: tushare.sector_index_bars(bk, limit),
+                              available=tushare.available),
+        ])
+    except fallback.FallbackError:
         return []
+    _MEM["kline_streak"] = 0                  # 通了即清零，偶发失败不累积
+    _MEM["kline_last_ok"] = time.time()
+    if src == "tushare":
+        _MEM["last_kline_error"] = ""         # 兜底成功，旧错误不再展示
+    return bars
 
 
 def _tx_history(pt: str) -> dict:

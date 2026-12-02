@@ -28,7 +28,7 @@ from datetime import datetime
 import screener as scr
 
 from data_paths import DATA_DIR
-from datasource import nethttp, ttlcache
+from datasource import fallback, nethttp, ttlcache, tushare
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASE_DIR = os.path.join(DATA_DIR, "cases")
 CACHE_DIR = os.path.join(DATA_DIR, "cache")
@@ -148,23 +148,36 @@ def zt_pool(day: str, use_cache: bool = True) -> dict:
         return out
 
     d8 = day.replace("-", "")
-    url = (f"{ZT_URL}?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt"
-           f"&Pageindex=0&pagesize=300&sort=fbt%3Aasc&date={d8}")
-    try:
+
+    def em_pool():
+        url = (f"{ZT_URL}?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt"
+               f"&Pageindex=0&pagesize=300&sort=fbt%3Aasc&date={d8}")
         d = json.loads(_get(url))
+        pool = {}
         for it in ((d.get("data") or {}).get("pool") or []):
             mkt = "sh" if it.get("m") == 1 else "sz"
             code = mkt + str(it.get("c")).zfill(6)
-            out[code] = {
+            pool[code] = {
                 "name": it.get("n"),
                 "lbc": it.get("lbc"), "fbt": it.get("fbt"), "lbt": it.get("lbt"),
                 "zbc": it.get("zbc"), "fund": it.get("fund"), "hybk": it.get("hybk"),
                 "days": (it.get("zttj") or {}).get("days"),
                 "ct": (it.get("zttj") or {}).get("ct"),
             }
+        return pool
+
+    # 擒龙 / 明日关注 / EOD 都从这里取涨停池——兜底只写这一处，上层无感
+    try:
+        pool, _src = fallback.first_ok("涨停池", [
+            fallback.Provider("eastmoney", em_pool,
+                              available=fallback.em_available("push2ex.eastmoney.com", "")),
+            fallback.Provider("tushare", lambda: tushare.zt_pool(day),
+                              available=tushare.available),
+        ])
+        out.update(pool)
         fill_names(out)
         _dump(path, out)
-    except Exception:
+    except fallback.FallbackError:
         pass
     return out
 
@@ -324,11 +337,26 @@ def _fund_flow_raw(code: str, days: int = 5) -> dict:
 
 
 def fund_flow(code: str, days: int = 5, day: str | None = None) -> dict:
-    """近 N 日主力资金：盘中 120 秒，历史日/收盘后永久。"""
+    """近 N 日主力资金：盘中 120 秒，历史日/收盘后永久。
+
+    东财 push2 被掐时自动切 tushare moneyflow（同样有超大单拆分，单位对齐到元）。
+    """
     day = day or _today()
     mem, disk = _ttl_for(day, 120)
-    return ttlcache.cached(f"flow:{code}:{day}:{days}", mem,
-                           lambda: _fund_flow_raw(code, days),
+
+    def load():
+        try:
+            value, _src = fallback.first_ok("个股资金流", [
+                fallback.Provider("eastmoney", lambda: _fund_flow_raw(code, days),
+                                  available=fallback.em_available("push2.eastmoney.com", "fflow")),
+                fallback.Provider("tushare", lambda: tushare.stock_moneyflow(code, days),
+                                  available=tushare.available),
+            ])
+            return value
+        except fallback.FallbackError:
+            return {}
+
+    return ttlcache.cached(f"flow:{code}:{day}:{days}", mem, load,
                            disk="flow", disk_ttl=disk)
 
 
