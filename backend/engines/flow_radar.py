@@ -76,8 +76,14 @@ def _rank_rows(live: bool = True) -> tuple[list[dict], dict]:
     return rows, meta
 
 
-def _strength_index(day: str) -> tuple[dict, str | None]:
-    """按行业聚合 screener 强势股。返回 {归一化行业名: 统计} 与实际使用的日期。"""
+def _strength_index(day: str, auto_scan: bool = True) -> tuple[dict, str | None]:
+    """按行业聚合 screener 强势股。返回 {归一化行业名: 统计} 与实际使用的日期。
+
+    auto_scan=True（线上模式）时，若当天快照缺失则现场补扫一次——数据来自
+    腾讯快照、零东财请求。这是防时序错位的第二道保险：即使 15:52 的定时
+    扫描漏跑，或 catchup 补跑时雷达抢在扫描之前，也不会再拿 T-1 强势股。
+    offline 重建传 False，保持全程零网络。
+    """
     import screener
 
     d = None
@@ -87,6 +93,14 @@ def _strength_index(day: str) -> tuple[dict, str | None]:
         used = day
     except Exception:
         pass
+    if not d and auto_scan:
+        try:
+            scanned = screener.scan()
+            # 只接受行情日期确为目标日的快照，避免补跑历史日时误用当天数据
+            if (scanned or {}).get("date") == day:
+                d, used = scanned, day
+        except Exception as e:  # noqa: BLE001
+            print(f"[资金雷达] 现场补扫强势股失败：{type(e).__name__}: {e}", flush=True)
     if not d:
         try:
             d = screener.load()
@@ -250,7 +264,7 @@ def build(day: str | None = None, live: bool = True, verbose: bool = False) -> d
     """构建某交易日的板块资金雷达并落盘。live=False 时全程零网络。"""
     day = _day(day)
     rows, flow_meta = _rank_rows(live)
-    strength, strength_day = _strength_index(day)
+    strength, strength_day = _strength_index(day, auto_scan=live)
     nidx, heat, news_day = _news_index(day)
 
     out_rows = []

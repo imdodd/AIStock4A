@@ -305,11 +305,29 @@ def h_dragon(params: dict, ctx: dict) -> dict:
                        {**ctx, "timeout": int(params.get("timeout") or 600)})
 
 
+def h_screener_scan(params: dict, ctx: dict) -> dict:
+    """全市场异动快照：盘后扫一次，供资金雷达取当日强势股。
+
+    数据来自腾讯批量快照，零东财请求，可安全排在擒龙之后、雷达之前。
+    产物 data/screener/{行情日期}.json。此前没有定时任务、全靠人工点
+    /api/screener/scan，导致 15:55 的雷达常拿到 T-1 强势股（12-02 那次
+    19:33 生成时当天快照 23:27 才补），现把这一步纳入调度链。
+    """
+    g = _guard(ctx, "screener.scan")
+    if g:
+        return g
+    return _subprocess("screener", [],
+                       {**ctx, "timeout": int(params.get("timeout") or 600)})
+
+
 def h_flow_radar(params: dict, ctx: dict) -> dict:
     """板块资金雷达：按日聚合资金流 / 强势股 / 资讯催化，落盘一张因果表。
 
-    排在 EOD 与擒龙之后跑（15:55），此时板块资金快照已落定；
-    --offline 仅用于人工重建，定时任务一律走三级回落的线上模式。
+    排在 EOD、擒龙、事件巡检与全市场异动扫描之后跑（16:05），此时板块资金
+    快照与当日强势股快照都已落定；--offline 仅用于人工重建，定时任务一律
+    走三级回落的线上模式。线上模式若发现当天 screener 快照仍缺失，引擎端
+    会现场补扫一次（见 engines/flow_radar._strength_index），不让时点错位
+    再次产出 T-1 强势股。
     """
     g = _guard(ctx, "flow_radar", {})
     if g:
@@ -387,6 +405,7 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "pregen": h_pregen,
     "news_round": h_news_round,
     "dragon": h_dragon,
+    "screener_scan": h_screener_scan,
     "flow_radar": h_flow_radar,
     "tracking_review": h_tracking_review,
     "weekly_review": h_weekly_review,
@@ -442,9 +461,15 @@ FIXED_JOBS: tuple[dict, ...] = (
     {"id": "dragon_close", "job_type": "dragon", "cron": "45 14 * * 1-5",
      "params": {"mode": "intraday", "slot": "close"},
      "note": "擒龙盘中 14:45：腾讯快照查潜龙尾盘晋级/破板（零东财请求）"},
-    # 资金雷达排在 15:55：EOD 15:30、擒龙 15:45、事件巡检 15:50 之后，
-    # 避免多个 job 同时撞东财；读资金流排行自带磁盘兜底，失败不阻塞其它任务。
-    {"id": "flow_radar", "job_type": "flow_radar", "cron": "55 15 * * 1-5",
+    # 全市场异动快照：原来只有人工点 /api/screener/scan 才生成，导致资金雷达
+    # 15:55 跑时经常只能回退 T-1 快照（12-02 19:33 生成时当天快照 23:27 才补）。
+    # 现排在擒龙 15:45 / 事件巡检 15:50 之后 15:52 跑，纯腾讯快照零东财请求，
+    # 耗时约 1~3 分钟，给后面的雷达留足 3 分钟缓冲。
+    {"id": "screener_scan", "job_type": "screener_scan", "cron": "52 15 * * 1-5",
+     "params": {}, "note": "全市场异动快照（腾讯源）：15:52 产出当日强势股，供 16:05 资金雷达使用"},
+    # 资金雷达挪到 16:05：EOD 15:30、擒龙 15:45、事件巡检 15:50、
+    # 异动快照 15:52 之后，确保强势股快照与资金流同日，不再 T-1。
+    {"id": "flow_radar", "job_type": "flow_radar", "cron": "5 16 * * 1-5",
      "params": {}, "note": "板块资金雷达：资金流+强势股+资讯催化 → 每日一张因果表"},
 )
 
