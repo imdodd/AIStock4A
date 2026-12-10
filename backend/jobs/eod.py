@@ -259,6 +259,16 @@ def main(argv=None) -> int:
     #    一天一条、同日重跑覆盖；不依赖 ⑥⑦，也不需要联网。
     run([sys.executable, "-m", "jobs.snapshot_pnl"], fh, "⑧ 记录持仓每日盈亏快照")
 
+    # ⑧b 自动交易（模拟记账）：读 ⑦ 的关注池 A 档买点按收盘价建仓（分组 MM-DD买点），
+    #     再对全部持仓做止损检查（成本 −N% 或 峰值收益率回撤 N 个百分点）。
+    #     开关在 data/portfolio/autotrade.json，默认关；关着时 job 秒退。
+    #     注意：当天新建仓不在 ② 的 holdings.json 里 → 无当日收盘价 → 止损自动跳过，
+    #     符合「当天建仓、次日起盯止损」。
+    if skip_fetch:
+        log("○ 跳过自动交易（--skip-fetch 离线模式，避免用旧关注池误建仓）", fh)
+    else:
+        run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
+
     # ⑨ 个股研究档案：持仓全量 + 关注池质量分 Top20 常驻生成六章 md，
     #    其余关注股在页面点开时按需生成；每天巡检已有档案的重大公告指纹，
     #    命中变化即重建（不占日配额）。首次生成较慢（每只要写 2500+ 字），

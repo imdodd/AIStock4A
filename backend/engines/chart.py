@@ -13,6 +13,65 @@ from __future__ import annotations
 from .stage import confirmed_sub
 
 
+def price_limit(code: str) -> float:
+    """A 股涨跌停幅度（仅用于识别「超涨跌停的跳空 = 除权」，不做交易用途）"""
+    c = str(code or "").lower()
+    if c.startswith(("sz30", "sh68")):
+        return 0.20          # 创业板 / 科创板
+    if c.startswith(("bj", "sz8", "sh4")):
+        return 0.30          # 北交所
+    return 0.10              # 主板（ST 更窄，用 10% 上限即可，只会更保守）
+
+
+def fq_break_date(dates, bars, code: str = "", window: int = 8) -> str | None:
+    """检测 K 线 payload 的复权口径断层，返回首个断层日期（无断层返回 None）。
+
+    背景：腾讯 qfq 是「相对最新交易日」的前复权。除权除息发生后，上游会把
+    全部历史价格按新因子重算；若本地缓存只在尾部追加新 bar、老 bar 仍是旧
+    口径，就会在除权日出现「断崖式割裂」（例：仲景食品 2026-09-11 收 24.81
+    → 09-14 开 17.00，一夜 -31.5%，而真实 qfq 这两天是 17.11 → 17.00）。
+
+    四条判据缺一不可（按序收紧，避免把涨停/情绪跳空误判成断层）：
+      1. 开盘与收盘同步跳空，且幅度超过该板块涨跌停上限 + 3% 容差
+         —— 真除权是整根 K 线等比缩放，涨停最多跳到 ±10%/±20%；
+      2. 开盘跳幅 ≈ 收盘跳幅（差 <5%）—— 排除「低开高走 / 高开低走」；
+      3. 跳空前后各 window 根的中位数显著位移（≥8%）—— 排除单日噪声；
+      4. 之后 window 根不回到原中枢 —— 排除短暂冲高/杀跌。
+
+    只依赖 payload 自身的 dates/bars，不联网，可在缓存判活时零成本调用。
+    """
+    if not dates or not bars or len(bars) < window * 3 + 2:
+        return None
+    limit = price_limit(code) + 0.03
+    n = len(bars)
+    for i in range(window, n - window):
+        prev_close, cur_open, cur_close = bars[i - 1][1], bars[i][0], bars[i][1]
+        if not prev_close or not cur_open or not cur_close:
+            continue
+        gap_open, gap_close = cur_open / prev_close, cur_close / prev_close
+        # ① 超过涨跌停上限才算复权导致（正常涨跌停不可能突破）
+        if abs(gap_open - 1) < limit and abs(gap_close - 1) < limit:
+            continue
+        # ② 整根等比缩放：开盘跳幅 ≈ 收盘跳幅
+        if abs(gap_open - gap_close) > 0.05 * abs(gap_close):
+            continue
+        before = [b[1] for b in bars[i - window:i] if b[1]]
+        after = [b[1] for b in bars[i:i + window] if b[1]]
+        if len(before) < 3 or len(after) < 3:
+            continue
+        mb = sorted(before)[len(before) // 2]
+        ma = sorted(after)[len(after) // 2]
+        # ③ 中枢永久位移
+        if abs(ma / mb - 1) < 0.08:
+            continue
+        later = [b[1] for b in bars[i + window:i + window * 2] if b[1]]
+        # ④ 不回归
+        if later and abs(sorted(later)[len(later) // 2] / mb - 1) < 0.08:
+            continue
+        return dates[i]
+    return None
+
+
 def chart_payload(code, name, rows, series, pivots, signals, keep=250):
     tail = series[-keep:]
     by_date = {r["date"]: r for r in rows}

@@ -35,7 +35,18 @@ REALIZED_PATH = os.path.join(DIR, "realized.json")
 NOTES_PATH = os.path.join(DIR, "realized_notes.json")   # 清仓交易笔记，独立文件不污染台账
 KEEP_DAYS = 120                      # 约半年交易日，够画趋势又不至于无限膨胀
 
+try:
+    from store import UNGROUPED
+except ImportError:                  # 独立跑脚本时的兜底，正常由 main 启动不会走这里
+    UNGROUPED = "未分组"
+
 _lock = threading.RLock()
+
+
+def group_of(row: dict) -> str:
+    """行 → 分组名；空值统一落「未分组」，统计口径只认这一个名字"""
+    g = (row or {}).get("group")
+    return g.strip() if isinstance(g, str) and g.strip() else UNGROUPED
 
 
 # ---------------------------------------------------------------- 基础计算
@@ -94,6 +105,7 @@ def row_pnl(row: dict, ref_date: str | None = None) -> dict:
     return {
         "code": row.get("code"),
         "name": row.get("name") or row.get("code"),
+        "group": group_of(row),
         "price": price,
         "prev_close": round(prev, 4) if prev is not None else None,
         "chg": chg,
@@ -108,6 +120,54 @@ def row_pnl(row: dict, ref_date: str | None = None) -> dict:
         "market_value": round(price * qty, 2) if has_qty else None,
         "cost_value": round(cost * qty, 2) if has_qty and cost is not None else None,
     }
+
+
+def group_summary(items: list[dict], realized: list[dict] | None = None,
+                  as_of: str | None = None) -> dict:
+    """按分组汇总当前持仓 + 已清仓收益。
+
+    口径与 summarize() 完全一致：只把填了数量的持仓计入金额，百分比按组内
+    成本 / 昨市值算；已清仓台账按记录时的 group 归档，老记录没这个字段 → 归
+    「未分组」。未分组排最后，其余按市值倒序。
+    """
+    bag: dict[str, dict] = {}
+
+    def cell(name: str) -> dict:
+        return bag.setdefault(name, dict(
+            name=name, count=0, covered=0, missing=0,
+            day_pnl=0.0, total_pnl=0.0, market_value=0.0, cost_value=0.0,
+            realized_pnl=0.0, chgs=[]))
+
+    for x in items or []:
+        c = cell(group_of(x))
+        c["count"] += 1
+        if not x.get("has_qty"):
+            c["missing"] += 1
+            continue
+        c["covered"] += 1
+        for k in ("day_pnl", "total_pnl", "market_value", "cost_value"):
+            c[k] += x.get(k) or 0
+        chg = _num(x.get("chg"))
+        if chg is not None:
+            c["chgs"].append(chg)
+    for r in realized or []:
+        amt = _num(r.get("realized_pnl"))
+        if amt is not None:
+            cell(group_of(r))["realized_pnl"] += amt
+
+    groups = []
+    for c in bag.values():
+        prev_mv = c["market_value"] - c["day_pnl"]
+        c["day_pct"] = round(c["day_pnl"] / prev_mv * 100, 2) if prev_mv else None
+        c["total_pct"] = round(c["total_pnl"] / c["cost_value"] * 100, 2) if c["cost_value"] else None
+        c["all_total"] = round(c["total_pnl"] + c["realized_pnl"], 2)
+        c["avg_chg"] = round(sum(c["chgs"]) / len(c["chgs"]), 2) if c["chgs"] else None
+        c.pop("chgs", None)
+        for k in ("day_pnl", "total_pnl", "market_value", "cost_value", "realized_pnl"):
+            c[k] = round(c[k], 2)
+        groups.append(c)
+    groups.sort(key=lambda g: (g["name"] == UNGROUPED, -g["market_value"], g["name"]))
+    return {"as_of": as_of, "groups": groups}
 
 
 def summarize(rows: list[dict], as_of: str | None = None) -> dict:
@@ -133,6 +193,7 @@ def summarize(rows: list[dict], as_of: str | None = None) -> dict:
     return {
         "as_of": as_of,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "groups": group_summary(items, load_realized(), as_of=as_of)["groups"],
         "day_pnl": day,
         "total_pnl": total,          # = 持仓盈亏（未实现），字段名保留兼容旧前端
         "realized_pnl": realized,    # 已清仓已实现盈亏合计
@@ -173,7 +234,7 @@ def history(limit: int = 10) -> list[dict]:
 def _slim_item(x: dict) -> dict:
     """每日记录里只留画日历/看贡献要用的字段，别把整个 row 塞进历史文件"""
     return {
-        "code": x.get("code"), "name": x.get("name"),
+        "code": x.get("code"), "name": x.get("name"), "group": x.get("group"),
         "day_pnl": x.get("day_pnl"), "total_pnl": x.get("total_pnl"),
         "chg": x.get("chg"), "price": x.get("price"),
         "quantity": x.get("quantity"), "day_basis": x.get("day_basis"),
@@ -311,6 +372,7 @@ def realized_summary() -> dict:
             "buy_date": buy_date,                    # 买入日期（老记录可能为空）
             "code": r.get("code"),
             "name": r.get("name") or r.get("code"),
+            "group": group_of(r),                    # 清仓时定格的分组（老记录 = 未分组）
             "price": p,                              # 卖出价格
             "cost": c,                               # 买入价格（均价）
             "quantity": q,                           # 买入数量 = 卖出数量
@@ -330,8 +392,8 @@ def realized_summary() -> dict:
     for e in entries:
         k = e["code"] or "-"
         cell = bag.setdefault(k, {
-            "code": e["code"], "name": e["name"], "times": 0,
-            "realized_pnl": 0.0, "quantity": 0.0, "cost_amt": 0.0,
+            "code": e["code"], "name": e["name"], "group": e.get("group") or UNGROUPED,
+            "times": 0, "realized_pnl": 0.0, "quantity": 0.0, "cost_amt": 0.0,
             "sell_amt": 0.0, "last_date": None, "dates": [],
         })
         cell["times"] += 1
@@ -456,7 +518,8 @@ def save_note(key: str, note: str | None) -> dict | None:
 
 
 def record_realized(code: str, name: str | None, price, cost, quantity,
-                    date: str | None = None, buy_date: str | None = None) -> dict | None:
+                    date: str | None = None, buy_date: str | None = None,
+                    group: str | None = None) -> dict | None:
     """删除持仓时把 (现价 − 成本) × 数量 结转为已实现盈亏。
 
     数量 / 成本 / 现价缺任何一项就只记审计条目（realized_pnl=None），
@@ -475,6 +538,7 @@ def record_realized(code: str, name: str | None, price, cost, quantity,
         "cost": c,
         "quantity": q,
         "buy_date": (str(buy_date)[:10] if buy_date else None),
+        "group": group_of({"group": group}),   # 清仓时定格分组，历史统计不随日后改组漂移
         "recorded_at": datetime.now().isoformat(timespec="seconds"),
     }
     with _lock:
@@ -486,6 +550,37 @@ def record_realized(code: str, name: str | None, price, cost, quantity,
             json.dump(rows, f, ensure_ascii=False, indent=1)
         os.replace(tmp, REALIZED_PATH)
     return entry
+
+
+# ---------------------------------------------------------------- 分组历史
+def group_history(days: list[dict] | None = None) -> dict:
+    """按分组拆解历史盈亏：逐日 + 逐月，供分组统计面板画趋势。
+
+    数据来自 pnl_daily.json 里每天落的 items（带 group）。老记录没有 group，
+    `record()` 写入时已按当时分组定格；这里 group_of 兜底归「未分组」。
+    """
+    daily = days if days is not None else load_history()
+    by_day: dict[str, dict[str, float]] = {}
+    by_month: dict[str, dict[str, float]] = {}
+    for rec in daily:
+        date = rec.get("date") or ""
+        if not date:
+            continue
+        day_bag: dict[str, float] = {}
+        for it in (rec.get("items") or []):
+            if not isinstance(it, dict):
+                continue
+            amt = _num(it.get("day_pnl"))
+            if amt is None:
+                continue
+            g = group_of(it)
+            day_bag[g] = day_bag.get(g, 0.0) + amt
+        by_day[date] = {k: round(v, 2) for k, v in day_bag.items()}
+        m = date[:7]
+        mb = by_month.setdefault(m, {})
+        for k, v in day_bag.items():
+            mb[k] = round(mb.get(k, 0.0) + v, 2)
+    return {"daily": by_day, "monthly": by_month}
 
 
 # ---------------------------------------------------------------- 统计（按日 / 按月）
@@ -531,6 +626,7 @@ def stats() -> dict:
         "realized_entries": realized,
         "daily": daily,
         "monthly": monthly,
+        "group_history": group_history(daily),   # 分组逐日/逐月盈亏，历史记录 group 缺失归未分组
     }
 
 

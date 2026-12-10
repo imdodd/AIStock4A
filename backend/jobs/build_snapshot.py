@@ -267,6 +267,28 @@ def main():
         json.dump(obj, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         print(f"  {name}: {os.path.getsize(p)/1024:.1f} KB")
 
+    # 静态元数据回写：sectors_meta.json 的 stage/sub 一旦过期，页面在
+    # 「板块无 K 线」时会拿它兜底，出现「页面 S4 / 重算 S2」的口径撕裂。
+    # 只回写本次有 K 线且算出阶段的板块，原子替换，避免半写。
+    if smeta:
+        n_meta = 0
+        for s in sectors:
+            m = smeta.get(s["code"])
+            if not m or not s.get("has_chart") or s.get("stage") is None:
+                continue
+            for a, b in (("stage", "stage"), ("sub", "sub"), ("rs60", "rs60"),
+                         ("dev30", "dev30"), ("dev250", "dev250"),
+                         ("slope", "slope_5w"), ("dist52", "dist52")):
+                if m.get(a) != s.get(b):
+                    m[a] = s.get(b)
+                    n_meta += 1
+        if n_meta:
+            tmp = _smeta_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(smeta, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, _smeta_path)
+            print(f"[meta] sectors_meta.json 回写 {n_meta} 个字段")
+
     print("[snapshot]")
     dump("market.json", market)
     dump("sectors.json", sectors)

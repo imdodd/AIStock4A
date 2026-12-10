@@ -235,8 +235,20 @@ def h_sector_kline_retry(params: dict, ctx: dict) -> dict:
     if g:
         return g
     args = list(params.get("args") or [])
-    return _subprocess("jobs.fetch_sector_klines", args,
-                       {**ctx, "timeout": int(params.get("timeout") or 900)})
+    result = _subprocess("jobs.fetch_sector_klines", args,
+                         {**ctx, "timeout": int(params.get("timeout") or 900)})
+    # 数据层变更后必须重建下游：18:30 补数若真写进 klines.json，页面阶段仍
+    # 停在 15:30 的快照，用户看到「今天没有板块变化」而重算却有——这是
+    # 2026-12-07 实证的假象。零增量（上游还没出数）时无需重建。
+    tail = (result.get("stdout_tail") or "")
+    wrote = ("本次补齐" in tail) or ("写入" in tail and "klines.json 未改动" not in tail)
+    if result.get("returncode") == 0 and wrote:
+        try:
+            result["snapshot"] = _subprocess("jobs.build_snapshot", [],
+                                             {**ctx, "timeout": 600})
+        except Exception as e:                # noqa: BLE001 补数成功不许被快照拖垮
+            result["snapshot"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:140]}
+    return result
 
 
 def h_sector_map(params: dict, ctx: dict) -> dict:
@@ -283,6 +295,57 @@ def h_news_round(params: dict, ctx: dict) -> dict:
     if judge_on and "--judge" not in args:
         args = args + ["--judge"]
     return _subprocess("jobs.fetch_news", args, ctx)
+
+
+def h_rumor_collect(params: dict, ctx: dict) -> dict:
+    """市场小作文采集：每半小时一轮，落 inbox/rumors 审计副本。
+
+    与 news_round 同档（LLM 联网搜索），但搜的是传闻/段子/未证实消息，
+    写独立 inbox，不碰 news 事实层。all_days 与 news 一致——周末也有传闻发酵。
+    """
+    g = _guard(ctx, "jobs.rumor_collect")
+    if g:
+        return g
+    return _subprocess("jobs.rumor_collect", [],
+                       {**ctx, "timeout": int(params.get("timeout") or 240)})
+
+
+def h_rumor_digest(params: dict, ctx: dict) -> dict:
+    """市场小作文早报：读前一日 inbox，去重/分真伪/热度排序，出 md + json。
+
+    早上 8:30 跑，此时当天采集（9:02 起）还没开始，必须整理昨天那一整天的
+    轮次；否则会拿到空 inbox 出空报告。可用 params.date 显式覆盖（手工补跑）。
+    """
+    g = _guard(ctx, "jobs.rumor_digest")
+    if g:
+        return g
+    day = str(params.get("date") or "")
+    if not day:
+        from datetime import datetime, timedelta, timezone
+        day = (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=1)).strftime("%Y-%m-%d")
+    return _subprocess("jobs.rumor_digest", ["--date", day],
+                       {**ctx, "timeout": int(params.get("timeout") or 180)})
+
+
+def h_autotrade(params: dict, ctx: dict) -> dict:
+    """自动交易（模拟记账）：A 档买点建仓 + 全部持仓止损。
+
+    受 autotrade.json 的 enabled 开关控制，job 内部会再读一次；关着时秒退。
+    """
+    g = _guard(ctx, "jobs.autotrade_daily")
+    if g:
+        return g
+    args = []
+    if params.get("date"):
+        args += ["--date", str(params["date"])]
+    if params.get("dry_run"):
+        args.append("--dry-run")
+    if params.get("buy_only"):
+        args.append("--buy-only")
+    if params.get("sell_only"):
+        args.append("--sell-only")
+    return _subprocess("jobs.autotrade_daily", args,
+                       {**ctx, "timeout": int(params.get("timeout") or 180)})
 
 
 def h_dragon(params: dict, ctx: dict) -> dict:
@@ -404,6 +467,9 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "sector_map": h_sector_map,
     "pregen": h_pregen,
     "news_round": h_news_round,
+    "rumor_collect": h_rumor_collect,
+    "rumor_digest": h_rumor_digest,
+    "autotrade": h_autotrade,
     "dragon": h_dragon,
     "screener_scan": h_screener_scan,
     "flow_radar": h_flow_radar,
@@ -441,6 +507,16 @@ FIXED_JOBS: tuple[dict, ...] = (
     {"id": "news_half_hour", "job_type": "news_round", "cron": "0,30 9-23 * * *",
      "params": {}, "all_days": True,
      "note": "资讯增量，每天（含周末节假日）9:00-23:30 每半小时，覆盖盘后与海外消息"},
+    # 市场小作文：与资讯同频但独立通道，搜传闻/段子/未证实消息，写 inbox/rumors，
+    # 不碰 news 事实层。周末照跑（传闻常在周末发酵），错峰 +2 分钟避免与资讯撞 LLM 配额。
+    {"id": "rumor_half_hour", "job_type": "rumor_collect", "cron": "2,32 9-23 * * *",
+     "params": {}, "all_days": True,
+     "note": "市场小作文采集，每天（含周末）9:02-23:32 每半小时，错峰 2 分钟避开资讯检索"},
+    # 小作文早报：次日早上整理昨日采集，读当天 inbox 去重分真伪出 md+json。
+    # 8:30 在盘前，赶在开盘前给到；all_days 保证周末也出（周末消息周一要能用）。
+    {"id": "rumor_digest", "job_type": "rumor_digest", "cron": "30 8 * * *",
+     "params": {}, "all_days": True, "catchup": False,
+     "note": "市场小作文早报，每天 8:30 整理当日 inbox（含周末），去重/分真伪/热度Top3"},
     # 跟踪类不再用固定分桶：每只 active 方案在 tracking_jobs.sync_all() 里
     # 按自己的 frequency.rrule 注册一条 track-<code> 任务。分桶的触发时刻和
     # 方案 label 对不上（方案写周一 08:20，桶却是周五 16:25），留着会重复出期。

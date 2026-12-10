@@ -365,6 +365,72 @@ def sector_flow_history(bk: str, days: int = 30) -> list[dict]:
     return out
 
 
+def sector_members(bk: str, day: str | None = None) -> list[dict]:
+    """东财 BK 成分股 + 当日行情/资金 → /api/market/flow/sector 的 members[]。
+
+    东财 clist 被限流时的备源。三次请求拿全：
+      dc_member(ts_code=BKxxxx.DC, trade_date=...)  → 成分股名单
+      daily(trade_date=...)                        → 收盘价 / 涨跌幅 / 成交额
+      moneyflow(trade_date=...)                    → 主力净额
+
+    注意 dc_member 必须同时传 ts_code 与 trade_date：只传 ts_code 会返回
+    8000 行全量成分（实测），只传 index_code 则过滤完全失效。
+    单位：Tushare moneyflow 金额为万元、daily.amount 为千元；对外统一成
+    东财口径（main 为元、main_pct 为百分数）。
+    """
+    bk = str(bk or "").upper().replace(".DC", "")
+    if not bk.startswith("BK"):
+        return []
+    ts = bk + ".DC"
+    base = datetime.strptime(_d8(day), "%Y%m%d")
+    rows: list[dict] = []
+    asof = ""
+    for back in range(7):
+        d8 = (base - timedelta(days=back)).strftime("%Y%m%d")
+        try:
+            rows = call("dc_member", {"ts_code": ts, "trade_date": d8})
+        except Exception:  # noqa: BLE001 - 单日无数据继续向前找
+            continue
+        if rows:
+            asof = d8
+            break
+    if not rows:
+        return []
+
+    quotes, flows = {}, {}
+    try:
+        for r in call("daily", {"trade_date": asof}):
+            quotes[str(r.get("ts_code") or "").upper()] = r
+    except Exception:  # noqa: BLE001 - 行情缺列时退化为无价格，不阻断名单
+        pass
+    try:
+        for r in call("moneyflow", {"trade_date": asof}):
+            flows[str(r.get("ts_code") or "").upper()] = r
+    except Exception:  # noqa: BLE001
+        pass
+
+    out = []
+    for r in rows:
+        ts_code = str(r.get("con_code") or "").upper()
+        code = ts_to_code(ts_code)
+        if not code:
+            continue
+        q, f = quotes.get(ts_code) or {}, flows.get(ts_code) or {}
+        main_w = f.get("net_mf_amount")
+        amount_k = q.get("amount")
+        # 万元→元 乘 1e4；千元→元 乘 1e3，故比值系数为 10，再转百分数即 1000
+        out.append({
+            "code": code,
+            "name": r.get("name"),
+            "price": q.get("close"),
+            "chg": q.get("pct_chg"),
+            "main": round(main_w * 1e4, 2) if main_w is not None else None,
+            "main_pct": (round(main_w / amount_k * 1000, 2)
+                         if main_w is not None and amount_k else None),
+        })
+    return out
+
+
 def _bk_name_map() -> dict[str, str]:
     """BK 代码 → 东财行业名（dc_index 5000 行，按天缓存）。"""
     def maker() -> dict[str, str]:

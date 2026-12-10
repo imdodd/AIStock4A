@@ -231,7 +231,8 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   仅新增 POST 端点，GET 路由集合不变。<br>
   设 <code>CONFIG_API_ENABLED=0</code> 可整体关闭配置能力；密钥文件也可用
   <code>python -m tools.set_llm_key</code> 命令行维护。<br>
-  主界面右上角齿轮入口可在密钥配置、调度任务管理、运行监控之间切换；
+  主界面右上角齿轮入口可在密钥配置、自动交易、调度任务管理、运行监控之间切换；
+  自动交易已独立为 <code>/static/autotrade.html</code> 页面，本页不再承载；
   从静态预览打开时 <code>?api=</code> 会自动透传，不会回退到任何固定端口。
 </footer>
 </div>

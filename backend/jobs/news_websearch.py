@@ -42,6 +42,7 @@ import news  # noqa: E402
 from config import universe  # noqa: E402
 from contracts.validate import extract_numbers, validate_patch  # noqa: E402
 from jobs import news_judge, news_update  # noqa: E402
+import websearch_client  # noqa: E402（公共联网搜索调用层，与 rumor_collect 共用）
 
 CN_TZ = timezone(timedelta(hours=8))
 INBOX = os.path.join(DATA_DIR, "inbox", "news_websearch")
@@ -234,71 +235,17 @@ snippet 一翻译英文数字（如 9.8 billion）就对不上，整条会被当
 
 
 def _extract_json(text: str) -> dict | None:
-    if not text:
-        return None
-    t = text.strip()
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", t, re.S | re.I)
-    if m:
-        t = m.group(1)
-    else:
-        i, j = t.find("{"), t.rfind("}")
-        if i >= 0 and j > i:
-            t = t[i:j + 1]
-    try:
-        d = json.loads(t)
-    except Exception:
-        return None
-    return d if isinstance(d, dict) else None
+    """保留薄封装，外部若有引用不破坏；实现已下沉到 websearch_client。"""
+    return websearch_client.extract_json(text)
 
 
 def _call(cfg: dict, prompt: str, day: str) -> tuple[dict | None, dict]:
-    """一次服务端联网搜索调用；返回 (patch|None, info)。info 含查询词与原始来源，供审计。"""
-    url = str(cfg["base_url"]).rstrip("/") + "/chat/completions"
-    body = {
-        "model": SEARCH_MODEL,
-        "messages": [
-            {"role": "system", "content": "你只输出合法 JSON，不要代码块，不要解释文字。"},
-            {"role": "user", "content": prompt},
-        ],
-        "tools": [{"type": "deepseek_web_search"}],
-        "thinking": {"type": "disabled"},
-        "stream": False,
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + str(cfg["api_key"])},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            doc = json.loads(r.read().decode("utf-8", "ignore"))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "ignore")[:300]
-        return None, {"ok": False, "reason": f"联网搜索 HTTP {e.code}: {detail}"}
-    except Exception as e:
-        return None, {"ok": False, "reason": f"联网搜索失败：{type(e).__name__}: {str(e)[:200]}"}
+    """一次服务端联网搜索调用；实现在 websearch_client，与 rumor_collect 共用。
 
-    ch = (doc.get("choices") or [{}])[0]
-    content = str((ch.get("message") or {}).get("content") or "")
-    tool_calls = (ch.get("message") or {}).get("server_tool_calls") or []
-    queries: list[str] = []
-    raw_sources: list[dict] = []
-    for block in tool_calls:
-        for call in block.get("calls") or []:
-            act = call.get("action") or {}
-            queries.extend([str(q) for q in (act.get("queries") or [])])
-            raw_sources.extend([s for s in (call.get("sources") or []) if isinstance(s, dict)])
-    usage = (doc.get("usage") or {}).get("server_tool_use") or {}
-
-    patch = _extract_json(content)
-    if patch is None:
-        return None, {"ok": False, "reason": "模型输出不是合法 JSON，本轮不写入",
-                      "queries": queries, "raw_sources": raw_sources, "usage": usage}
-    info = {"ok": True, "queries": queries, "raw_sources": raw_sources,
-            "usage": usage, "finish_reason": ch.get("finish_reason")}
-    return patch, info
+    cfg 已由 _cfg() 覆盖成联网搜索专用模型（deepseek-flash），签名保留 day 兼容
+    旧调用点（day 由 prompt 自带，不再单独传给底层）。
+    """
+    return websearch_client.call(cfg, prompt, timeout=TIMEOUT)
 
 
 def write_raw(day: str, patch: dict | None, info: dict) -> str | None:

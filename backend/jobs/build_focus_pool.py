@@ -231,7 +231,12 @@ def _need_chart(code: str, as_of: str | None) -> bool:
     try:
         d = json.load(open(p, encoding="utf-8"))
         dates = d.get("dates") or []
-        return not dates or bool(as_of and dates[-1] < as_of)
+        if not dates or (as_of and dates[-1] < as_of):
+            return True
+        # 日期最新也可能埋着复权断层：除权后上游 qfq 整体重算历史，
+        # 缓存只追加尾部会造成「断崖式割裂」，必须整段重建。
+        from engines.chart import fq_break_date
+        return bool(fq_break_date(dates, d.get("bars") or [], code=code))
     except Exception:
         return True
 
@@ -266,6 +271,15 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
             pivots, sigs = scan(rows, series)
             sig_idx[code] = {s["date"]: s for s in sigs}
             if _need_chart(code, as_of):
+                # 腾讯 qfq 在除权切换日会返回「前段旧因子 + 后段新因子」的拼接数据，
+                # 若直接写回会把刚修好的缓存重新弄脏。检出断层就跳过本次写入，
+                # 交给 jobs/rebuild_chart_fq 用 Tushare 同源数据重建。
+                from engines.chart import fq_break_date as _fq_break
+                if _fq_break([r["date"] for r in rows],
+                             [[r.get("open"), r.get("close"), r.get("low"), r.get("high")]
+                              for r in rows], code=code):
+                    log(f"  [warn] {code} 上游复权断层，跳过图表覆盖")
+                    continue
                 d = chart_payload(code, names.get(code) or code, rows, series, pivots, sigs)
                 tmp = CHARTS / f"{code}.json.tmp"
                 with open(tmp, "w", encoding="utf-8") as f:

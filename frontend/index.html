@@ -268,6 +268,7 @@
   .cfg-item:nth-of-type(1) .cfg-ico{color:#a78bfa;border-color:rgba(167,139,250,.35)}
   .cfg-item:nth-of-type(2) .cfg-ico{color:#45d6c8;border-color:rgba(69,214,200,.35)}
   .cfg-item:nth-of-type(3) .cfg-ico{color:#f5a623;border-color:rgba(245,166,35,.35)}
+  .cfg-item:nth-of-type(4) .cfg-ico{color:#5aa9ff;border-color:rgba(90,169,255,.35)}
   .cfg-tx{display:flex;flex-direction:column;min-width:0}
   .cfg-tx b{font-size:12px;font-weight:600}
   .cfg-tx small{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1459,6 +1460,41 @@
     font:inherit;font-size:12px;padding:3px 12px;border-radius:7px;cursor:pointer}
   .hold-subchips button:hover{color:var(--text)}
   .hold-subchips button.active{color:var(--softblue);border-color:rgba(138,182,255,.55);background:rgba(138,182,255,.12)}
+  /* ---- 持仓分组：筛选条 / 表格标签 / 收益统计 ---- */
+  .grp-filter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+  .grp-filter .lb{font-size:11px;color:var(--muted);margin-right:2px}
+  .grp-chip{background:transparent;border:1px solid var(--line);color:var(--muted);
+    font:inherit;font-size:12px;padding:3px 11px;border-radius:7px;cursor:pointer;transition:.14s}
+  .grp-chip:hover{color:var(--text)}
+  .grp-chip.active{color:var(--softblue);border-color:rgba(138,182,255,.55);background:rgba(138,182,255,.12)}
+  .grp-chip .n{opacity:.6;font-size:10px;margin-left:3px}
+  .grp-tag{display:inline-block;border:1px solid var(--line);border-radius:6px;
+    padding:1px 8px;font-size:11px;color:var(--softblue);cursor:pointer;white-space:nowrap;
+    background:rgba(138,182,255,.08);transition:.14s;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  .grp-tag:hover{border-color:rgba(138,182,255,.6);background:rgba(138,182,255,.18)}
+  .grp-tag.empty-tag{color:var(--muted);background:transparent;border-style:dashed}
+  .grp-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin:0 0 12px}
+  .grp-card{background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+    padding:9px 11px;cursor:pointer;transition:.14s;min-width:0}
+  .grp-card:hover,.grp-card.active{border-color:rgba(138,182,255,.55);background:rgba(138,182,255,.08)}
+  .grp-card .gt{display:flex;justify-content:space-between;align-items:center;gap:6px;
+    font-size:12px;font-weight:600;margin-bottom:5px}
+  .grp-card .gt .cnt{font-size:10px;color:var(--muted);font-weight:400}
+  .grp-card .gv{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
+  .grp-card .gs{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .grp-card .gbar{height:3px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}
+  .grp-card .gbar i{display:block;height:100%;border-radius:2px}
+  .grp-hist-toggle{margin:-4px 0 10px}
+  .grp-hist-link{background:transparent;border:0;color:var(--muted);font:inherit;font-size:11px;
+    cursor:pointer;padding:2px 0}
+  .grp-hist-link:hover{color:var(--softblue)}
+  .grp-history{background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+    padding:9px 12px;margin:0 0 12px}
+  .grp-history .gh-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:7px}
+  .grp-history .gh-head b{font-size:12px}
+  .grp-history .gh-head .hint{font-size:10px}
+  .grp-history .gh-head .mini-btn{margin-left:auto;padding:1px 8px;font-size:10px}
   /* ---- 盈亏日历（仿东财：按交易日一格一天，红盈绿亏）---- */
   .cal-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px}
   .cal-toolbar b{font-size:15px;letter-spacing:.6px;font-variant-numeric:tabular-nums}
@@ -1867,6 +1903,41 @@
   .loading .dot{display:inline-block;animation:blink 1.2s infinite}
   @keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
   @media (max-width:1200px){.grid-4,.sentiment{grid-template-columns:repeat(2,1fr)}.two-col,.two-col.wide-right{grid-template-columns:1fr}.transitions,.alerts{grid-template-columns:1fr 1fr}}
+
+  /* 市场小作文早报：传闻与事实分区，热度用琥珀/红区分，整体沿用冷色底 */
+  .rumor-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
+  .rumor-kpi{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+  .rumor-kpi b{display:block;font-size:17px;line-height:1.2;color:var(--text);font-variant-numeric:tabular-nums}
+  .rumor-kpi span{font-size:11px;color:var(--muted)}
+  .rumor-top3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+  .rumor-t3{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-width:0}
+  .rumor-t3 .rk{font-size:10px;letter-spacing:1px;color:var(--softblue);font-weight:700}
+  .rumor-t3 h4{font-size:12.5px;line-height:1.5;margin:6px 0 5px;font-weight:600}
+  .rumor-t3 h4 a{color:var(--text);text-decoration:none}
+  .rumor-t3 h4 a:hover{color:var(--softblue)}
+  .rumor-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .rumor-cols > .panel{min-width:0}
+  .rumor-sec-title{font-size:12px;color:var(--softblue);font-weight:600;margin:10px 0 7px}
+  .rumor-item{border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:8px;
+    padding:9px 11px;margin-bottom:8px;background:var(--panel2);min-width:0}
+  .rumor-item .rt{font-size:12.5px;line-height:1.5;font-weight:600}
+  .rumor-item .rt a{color:var(--text);text-decoration:none}
+  .rumor-item .rt a:hover{color:var(--softblue)}
+  .rumor-item .rm{font-size:11px;color:var(--muted);line-height:1.65;margin-top:5px}
+  .rumor-item .rr{font-size:10px;color:var(--soft);line-height:1.55;margin-top:4px;word-break:break-all}
+  .rumor-badge{display:inline-block;font-size:9.5px;line-height:1.5;padding:1px 6px;border-radius:5px;
+    border:1px solid var(--line);color:var(--muted);white-space:nowrap;vertical-align:middle}
+  .rumor-badge.unverified{color:#f0b429;border-color:rgba(240,180,41,.45);background:rgba(240,180,41,.10)}
+  .rumor-badge.heat-high{color:#ff7b7b;border-color:rgba(255,123,123,.45);background:rgba(255,123,123,.10)}
+  .rumor-badge.heat-mid{color:#f0b429;border-color:rgba(240,180,41,.40);background:rgba(240,180,41,.08)}
+  .rumor-badge.heat-low{color:var(--muted)}
+  .rumor-md{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;
+    max-height:420px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+    font-size:11.5px;line-height:1.75;color:var(--muted);margin:8px 0 0;font-family:inherit}
+  .rumor-disclaimer{font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6}
+  .news-bar a.mini-btn{text-decoration:none;display:inline-flex;align-items:center}
+  @media (max-width:1200px){.rumor-kpis{grid-template-columns:repeat(2,1fr)}
+    .rumor-top3,.rumor-cols{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1881,6 +1952,7 @@
     <button data-tab="dragon">擒龙</button>
     <button data-tab="holdings">持仓</button>
     <button data-tab="news">消息</button>
+    <button data-tab="rumors">小作文</button>
   </nav>
   <div class="gsearch" id="gsearch">
     <span class="gs-ico">⌕</span>
@@ -1900,6 +1972,9 @@
       <div class="cfg-head"><b>配置与运维</b><span id="cfgHost">当前实例</span></div>
       <a class="cfg-item" data-page="config.html" href="/static/config.html">
         <span class="cfg-ico">⚿</span><span class="cfg-tx"><b>LLM 密钥配置</b><small>模型 / 检索 Key、档位与连通性测试</small></span><span class="cfg-arrow">›</span>
+      </a>
+      <a class="cfg-item" data-page="autotrade.html" href="/static/autotrade.html">
+        <span class="cfg-ico">⇄</span><span class="cfg-tx"><b>自动交易设置</b><small>开关 / 每只金额 / 止损阈值、试算与立即执行</small></span><span class="cfg-arrow">›</span>
       </a>
       <a class="cfg-item" data-page="jobs.html" href="/static/jobs.html">
         <span class="cfg-ico">◷</span><span class="cfg-tx"><b>调度任务管理</b><small>启停、cron、手工触发与运行记录</small></span><span class="cfg-arrow">›</span>
@@ -2280,6 +2355,17 @@
         </div>
         <div id="holdCurView">
         <div class="pnl-bar" id="pnlBar"></div>
+        <div class="grp-filter" id="grpFilter"></div>
+        <div class="grp-stats" id="grpStats"></div>
+        <div class="grp-history" id="grpHistory" style="display:none">
+          <div class="gh-head">
+            <b>分组历史盈亏</b>
+            <span class="hint">来自每日盈亏快照里定格的分组 · 老记录归「未分组」</span>
+            <button class="mini-btn" id="grpHistToggle" type="button">收起</button>
+          </div>
+          <div class="gh-body cal-detail" id="grpHistBody"></div>
+        </div>
+        <div class="grp-hist-toggle"><button class="grp-hist-link" id="grpHistShow" type="button">▸ 查看分组历史盈亏（按月）</button></div>
         <div class="addbar">
           <input id="holdInput" placeholder="输入代码，如 002897 或 sh600519" autocomplete="off"/>
           <button class="mini-btn btn-add" id="holdAddBtn">＋ 加入持仓</button>
@@ -2287,7 +2373,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>代码</th><th>名称</th><th class="num">成本</th><th class="num">数量</th><th class="num">现价</th><th class="num">涨跌幅</th><th class="num">浮动盈亏</th><th>细分态</th><th>阶段确认</th><th class="num">距52周高</th><th class="num">RS60</th><th class="num">关键点</th><th>动态止损</th><th>最近信号</th><th>跟踪</th><th>操作</th></tr></thead>
+            <thead><tr><th>代码</th><th>名称</th><th>分组</th><th class="num">成本</th><th class="num">数量</th><th class="num">现价</th><th class="num">涨跌幅</th><th class="num">浮动盈亏</th><th>细分态</th><th>阶段确认</th><th class="num">距52周高</th><th class="num">RS60</th><th class="num">关键点</th><th>动态止损</th><th>最近信号</th><th>跟踪</th><th>操作</th></tr></thead>
             <tbody id="holdingTable"></tbody>
           </table>
         </div>
@@ -2401,6 +2487,41 @@
             <div class="news-note" id="newsNote"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= 市场小作文早报 ================= -->
+    <section id="tab-rumors" class="tab">
+      <div class="panel news-head">
+        <h3>市场小作文早报 <span class="hint" id="rumorHint">半小时采集 · 每日 8:30 整理 · 传闻与事实隔离</span></h3>
+        <div class="news-bar">
+          <label class="news-date">日期 <select id="rumorDate"></select></label>
+          <button class="mini-btn" id="rumorReload" type="button">↻ 重新加载</button>
+          <button class="mini-btn" id="rumorCopy" type="button">⧉ 复制全文</button>
+          <a class="mini-btn" id="rumorRaw" href="/api/rumors/raw" target="_blank" rel="noopener">↗ 打开原文</a>
+        </div>
+        <div class="rumor-kpis" id="rumorKpis"></div>
+      </div>
+      <div class="panel" style="margin-top:10px">
+        <h3>热度 Top3 <span class="hint">按跨平台重复度与互动强度排序</span></h3>
+        <div class="rumor-top3" id="rumorTop3"></div>
+      </div>
+      <div class="rumor-cols">
+        <div class="panel">
+          <h3>未证实传闻 <span class="hint">仅供观察情绪，勿当事实</span></h3>
+          <div id="rumorList"></div>
+        </div>
+        <div class="panel">
+          <h3>已辟谣 / 澄清 <span class="hint">官方或媒体证伪</span></h3>
+          <div id="rumorDebunked"></div>
+          <h3 style="margin-top:14px">消息面事实 <span class="hint">已证实，不计入传闻</span></h3>
+          <div id="rumorFacts"></div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:10px">
+        <h3>早报原文 <span class="hint">可直接复制转发</span></h3>
+        <pre class="rumor-md" id="rumorMd"></pre>
+        <p class="rumor-disclaimer" id="rumorDisclaimer"></p>
       </div>
     </section>
 
@@ -2784,6 +2905,7 @@
     pnlRealized: 0,                // 已清仓已实现盈亏合计（删除持仓时结转）
     // 持仓模块三视图 + 清仓股 / 盈亏日历状态
     holdView: 'cur',               // cur 当前持仓 / realized 清仓股 / calendar 盈亏日历
+    holdGroup: 'all',              // 分组筛选：all 或具体分组名（含「未分组」）
     realizedMode: 'stock',         // 清仓股口径：stock 按股票聚合 / entry 逐条流水
     realizedData: null,            // /api/holdings/realized 结果
     realizedEntries: [],           // 兜底：stats 里已带的已实现台账（旧后端也能拿到）
@@ -4547,7 +4669,7 @@
     box.innerHTML = `
       <div class="sfd-head">
         <button class="mini-btn" id="sfdBack">← 返回行业趋势图</button>
-        <div><b>${he(d.name)}</b> <span class="bk">${he(d.bk)} · 东财资金流行业 · ${d.total} 只成分股</span></div>
+        <div><b>${he(d.name)}</b> <span class="bk">${he(d.bk)} · ${d.source === 'tushare' ? 'Tushare 盘后口径' : '东财资金流行业'} · ${d.total} 只成分股</span></div>
       </div>
       <div class="sfd-sum">本地板块表对应：<b>${he(L.name || '无')}</b>${L.code ? `（${he(L.code)}）` : ''}
         · 匹配方式 ${he(MATCH_LABEL[L.match] || L.match || '—')}
@@ -4555,6 +4677,7 @@
         ${L.coverage ? ` · 覆盖 ${Math.round(L.coverage * 100)}%（${L.hits}/${L.total}）` : ''}
         ${L.stage != null ? ` · 本地 S${L.stage} / RS60 ${fmt(L.rs60, 1)}` : ''}
         ${d.stale ? `<br/><span style="color:#c24808">· 东财限流，成分股与资金显示 ${he(d.asof || '上次成功抓取')} 的缓存数据（非实时），上游恢复后自动重试。</span>` : ''}
+        ${d.note ? `<br/><span style="color:#c24808">· ${he(d.note)}</span>` : ''}
         <br/><span style="color:#f5c876">板块表里没有「${he(d.name)}」这一行；这里展示的是该资金流行业自己的成分股。
         阶段 / RS60 只在本地近似行业有快照或个股命中关注池时补齐，标记「自 / 持 / 关」分别来自自选、持仓和每日关注池。</span>
         ${L.noFlow ? '<br/><span style="color:#ffb08a">当前资金流为腾讯备源：个股主力净额不可得，强弱标签显示「待确认」；阶段 / RS60 仍可用。行业历史资金为今日 / 近5日 / 近20日累计口径。</span>' : ''}
@@ -5221,6 +5344,7 @@
 
   // ================= 消息模块（每日重要资讯 → 板块 / 个股影响） =================
   const NEWS = { idx: null, data: null, date: null, cat: 'all', impact: 'all', lang: 'all', loading: false, pollSig: null };
+  const RUMORS = { idx: null, data: null, date: null, loading: false };
   const NEWS_CATS = [
     ['all', '全部'], ['us_stock', '美股'], ['fed', '美联储'], ['us_gov', '美国政府'],
     ['cn_policy', '国内政策'], ['commodity', '商品/汇率'], ['other', '其他'],
@@ -5280,6 +5404,156 @@
       NEWS.loading = false;
     }
     paintNews();
+  }
+
+  // ================= 市场小作文早报 =================
+  const RUMOR_CAT = { fund_flow: '资金/情绪', industry: '行业/板块', macro: '宏观政策',
+                      stock: '个股', regulation: '监管', other: '其他' };
+  const RUMOR_HEAT = { high: '高', mid: '中', low: '低' };
+
+  function bindRumorBar() {
+    const b = $('#rumorReload');
+    if (b && !b.__bound) {
+      b.__bound = true;
+      b.addEventListener('click', () => { toast('正在重新读取早报…'); renderRumorsTab(true); });
+    }
+    const sel = $('#rumorDate');
+    if (sel && !sel.__bound) {
+      sel.__bound = true;
+      sel.addEventListener('change', () => { RUMORS.date = sel.value; RUMORS.data = null; renderRumorsTab(); });
+    }
+    const cp = $('#rumorCopy');
+    if (cp && !cp.__bound) {
+      cp.__bound = true;
+      cp.addEventListener('click', async () => {
+        const txt = (RUMORS.data && RUMORS.data.markdown) || '';
+        if (!txt) { toast('早报原文为空', true); return; }
+        try {
+          await navigator.clipboard.writeText(txt);
+          toast('早报全文已复制');
+        } catch (e) {
+          const el = $('#rumorMd');
+          if (el) {
+            const r = document.createRange(); r.selectNodeContents(el);
+            const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          }
+          toast('已选中原文，请按 Ctrl+C 复制');
+        }
+      });
+    }
+  }
+
+  function rumorEmpty(title, desc) {
+    const el = $('#rumorList');
+    if (el) el.innerHTML = '<div class="empty" style="padding:36px 0"><b>' + he(title) +
+      '</b><div class="hint" style="margin-top:6px">' + he(desc) + '</div></div>';
+    ['rumorKpis', 'rumorTop3', 'rumorDebunked', 'rumorFacts', 'rumorMd'].forEach(id => {
+      const x = $('#' + id); if (x) x.innerHTML = '';
+    });
+    const raw = $('#rumorRaw'); if (raw) raw.removeAttribute('href');
+  }
+
+  async function renderRumorsTab(force) {
+    bindRumorBar();
+    if (!RUMORS.idx || force) {
+      try { RUMORS.idx = await api('/api/rumors/index'); }
+      catch (e) { rumorEmpty('早报索引不可用', e.message); return; }
+    }
+    const dates = (RUMORS.idx && RUMORS.idx.dates) || [];
+    const day = (RUMORS.date && dates.includes(RUMORS.date)) ? RUMORS.date
+              : ((RUMORS.idx && RUMORS.idx.latest) || dates[0]);
+    const sel = $('#rumorDate');
+    if (sel) {
+      sel.innerHTML = dates.length
+        ? dates.map(d => '<option value="' + he(d) + '">' + he(d) + '</option>').join('')
+        : '<option value="">暂无数据</option>';
+      if (day) sel.value = day;
+    }
+    RUMORS.date = day || null;
+    if (!day) {
+      rumorEmpty('还没有任何小作文早报', '每半小时采集一次，每日 8:30 整理前一日的传闻；首次产出后本页自动显示。');
+      return;
+    }
+    if (!RUMORS.data || RUMORS.data.date !== day || force) {
+      RUMORS.loading = true;
+      try { RUMORS.data = await api('/api/rumors/digest?date=' + encodeURIComponent(day)); }
+      catch (e) { RUMORS.loading = false; rumorEmpty(day + ' 早报读取失败', e.message); return; }
+      RUMORS.loading = false;
+    }
+    paintRumors();
+  }
+
+  function rumorItemHtml(it, unverified) {
+    const heat = String(it.heat || 'low');
+    const hc = heat === 'high' ? 'high' : (heat === 'mid' ? 'mid' : 'low');
+    const title = it.url
+      ? '<a href="' + he(it.url) + '" target="_blank" rel="noopener noreferrer">' + he(it.title || '') + ' ↗</a>'
+      : he(it.title || '');
+    const badge = unverified ? '<span class="rumor-badge unverified">未证实</span>' : '';
+    const meta = [it.source, it.time].filter(Boolean).map(he).join(' · ');
+    const ev = it.heat_evidence ? '<div class="rr">热度依据：' + he(it.heat_evidence) + '</div>' : '';
+    const rel = it.related ? '<div class="rr">关联：' + he(it.related) + '</div>' : '';
+    const cat = it.category ? '<span class="nc-cat">' + he(RUMOR_CAT[it.category] || it.category) + '</span>' : '';
+    return '<div class="rumor-item"><div class="rt">' + title + ' ' + badge + '</div>' +
+      '<div class="rm">' + he(it.summary || '') + '</div>' + ev + rel +
+      '<div class="nc-top" style="margin-top:6px">' + cat +
+      '<span class="rumor-badge heat-' + hc + '">热度 ' + he(RUMOR_HEAT[heat] || heat) + '</span>' +
+      '<span style="margin-left:auto">' + meta + '</span></div></div>';
+  }
+
+  function paintRumors() {
+    const d = (RUMORS.data && RUMORS.data.data) || RUMORS.data || {};
+    const c = d.counts || {};
+    const hint = $('#rumorHint');
+    if (hint) hint.textContent = (d.date || '') + ' · ' + (d.generated_at || '') +
+      ' · ' + (d.rounds || 0) + ' 轮采集';
+    const kp = $('#rumorKpis');
+    if (kp) {
+      const cells = [['原始条目', c.raw, ''], ['去重后', c.unique, ''],
+        ['未证实传闻', c.rumors, 'high'], ['已辟谣', c.debunked, 'mid'],
+        ['消息面事实', c.facts, 'low']];
+      kp.innerHTML = cells.map(x => '<div class="rumor-kpi"><b class="' +
+        (x[2] ? 'heat-' + x[2] : '') + '">' + he(x[1] == null ? '—' : x[1]) +
+        '</b><span>' + he(x[0]) + '</span></div>').join('');
+    }
+    const t3 = $('#rumorTop3');
+    if (t3) {
+      const arr = d.top3 || [];
+      t3.innerHTML = arr.length ? arr.map((it, i) => {
+        const hc = it.heat === 'high' ? 'high' : (it.heat === 'mid' ? 'mid' : 'low');
+        const link = it.url ? '<a href="' + he(it.url) + '" target="_blank" rel="noopener noreferrer">' +
+          he(it.title || '') + ' ↗</a>' : he(it.title || '');
+        return '<div class="rumor-t3"><div class="rk">TOP ' + (i + 1) +
+          ' <span class="rumor-badge heat-' + hc + '">' + he(RUMOR_HEAT[it.heat] || it.heat || '低') +
+          '热</span></div><h4>' + link + '</h4><div class="rr">' + he(it.heat_evidence || '') +
+          '</div><div class="rr">关联：' + he(it.related || '') + '</div></div>';
+      }).join('') : '<div class="empty" style="padding:18px 0">今日暂无高热传闻</div>';
+    }
+    const cats = d.categories || {};
+    const list = $('#rumorList');
+    if (list) {
+      let h = '';
+      Object.keys(cats).forEach(cat => {
+        const arr = cats[cat] || [];
+        if (!arr.length) return;
+        h += '<div class="rumor-sec-title">▸ ' + he(RUMOR_CAT[cat] || cat) +
+          ' <span class="hint">' + arr.length + ' 条</span></div>';
+        h += arr.map(it => rumorItemHtml(it, true)).join('');
+      });
+      list.innerHTML = h || '<div class="empty" style="padding:18px 0">今日未抓到未证实传闻</div>';
+    }
+    const db = $('#rumorDebunked');
+    if (db) db.innerHTML = (d.debunked || []).map(it => rumorItemHtml(it, false)).join('') ||
+      '<div class="empty" style="padding:14px 0">无</div>';
+    const fc = $('#rumorFacts');
+    if (fc) fc.innerHTML = (d.facts || []).map(it => rumorItemHtml(it, false)).join('') ||
+      '<div class="empty" style="padding:14px 0">无</div>';
+    const md = $('#rumorMd');
+    if (md) md.textContent = d.markdown || '';
+    const ds = $('#rumorDisclaimer');
+    if (ds) ds.textContent = d.disclaimer || '';
+    const raw = $('#rumorRaw');
+    if (raw) raw.href = '/api/rumors/raw?date=' + encodeURIComponent(d.date || RUMORS.date || '');
   }
 
   function isEnglishEvidence(s) {
@@ -5478,13 +5752,15 @@
       fields: [
         { key: 'cost', label: '成本价（元）', type: 'number', ph: '留空则不计算盈亏', value: price ? Number(price).toFixed(2) : '' },
         { key: 'quantity', label: '数量（股）', type: 'number', ph: '留空则不计算市值' },
+        { key: 'group', label: '分组', type: 'text', ph: '选填：如 AI 算力 / 高股息，留空归未分组' },
       ],
       okText: '加入持仓',
     });
     if (!res) return;
     const val = k => { const f = res.find(x => x.key === k); return f && f.value !== '' ? Number(f.value) : null; };
+    const grp = (res.find(x => x.key === 'group') || {}).value || null;
     try {
-      const d = await apiSend('/api/holdings', 'POST', { code, name: name || null, cost: val('cost'), quantity: val('quantity') });
+      const d = await apiSend('/api/holdings', 'POST', { code, name: name || null, cost: val('cost'), quantity: val('quantity'), group: grp });
       S.holdings = d.list;
       refreshHeldSet();
       toast(`${d.item.name || code} ${d.created ? '已加入持仓' : '已在持仓，已更新成本/数量'}`);
@@ -5602,6 +5878,7 @@
   }
 
   function bindHoldViews() {
+    bindGroupHistory();
     $$('#holdViews button').forEach(b => {
       if (b.__bound) return;
       b.__bound = true;
@@ -6420,6 +6697,180 @@
       </tr></tbody></table>`;
   }
 
+  // ================= 持仓分组 =================
+  // 单分组：一只持仓归一组，没填归「未分组」。分组名存后端 holdings.json 的
+  // group 字段（db 档走 payload 透传），统计口径与总盈亏一致，见 calcGroupSummary。
+  const UNGROUPED = '未分组';
+
+  function groupName(h) {
+    const g = (h && h.group || '').trim();
+    return g || UNGROUPED;
+  }
+
+  function groupOptions() {
+    const names = new Set((S.holdings || []).map(groupName));
+    (S.groupData && S.groupData.names || []).forEach(n => names.add(n));
+    return [...names].sort((a, b) => (a === UNGROUPED ? 1 : b === UNGROUPED ? -1 : a.localeCompare(b, 'zh')));
+  }
+
+  // 复用 calcPnlSummary 的逐股口径，按 group 聚合；已清仓收益按分组定格值并入。
+  function calcGroupSummary() {
+    const rows = S.holdings || [];
+    const items = calcPnlSummary(rows).items;
+    const realized = S.groupData && S.groupData.realized || [];
+    const bag = {};
+    const cell = name => bag[name] || (bag[name] = {
+      name, count: 0, covered: 0, day: 0, total: 0, mv: 0, cv: 0, realized: 0,
+    });
+    rows.forEach((h, i) => {
+      const x = items[i] || {};
+      const c = cell(groupName(h));
+      c.count += 1;
+      if (x.hasQty) {
+        c.covered += 1;
+        c.day += x.day || 0; c.total += x.total || 0;
+        c.mv += x.mv || 0; c.cv += x.cv || 0;
+      }
+    });
+    realized.forEach(e => {
+      const amt = PNL_N(e.realized_pnl);
+      if (amt !== null) cell(groupName(e)).realized += amt;
+    });
+    return Object.values(bag).map(c => {
+      c.day = Math.round(c.day * 100) / 100;
+      c.total = Math.round(c.total * 100) / 100;
+      c.mv = Math.round(c.mv * 100) / 100;
+      c.cv = Math.round(c.cv * 100) / 100;
+      c.realized = Math.round(c.realized * 100) / 100;
+      c.allTotal = Math.round((c.total + c.realized) * 100) / 100;
+      c.dayPct = (c.mv - c.day) ? c.day / (c.mv - c.day) * 100 : null;
+      c.totalPct = c.cv ? c.total / c.cv * 100 : null;
+      return c;
+    }).sort((a, b) => (a.name === UNGROUPED ? 1 : b.name === UNGROUPED ? -1 : b.mv - a.mv));
+  }
+
+  // 分组筛选 chips：点组名只看该组；「全部」回到全量。
+  function renderGroupFilter() {
+    const box = $('#grpFilter');
+    if (!box || !(S.holdings || []).length) { if (box) box.innerHTML = ''; return; }
+    const names = groupOptions();
+    const counts = {};
+    (S.holdings || []).forEach(h => { const g = groupName(h); counts[g] = (counts[g] || 0) + 1; });
+    const all = S.holdGroup === 'all';
+    box.innerHTML = `<span class="lb">分组筛选</span>`
+      + `<button class="grp-chip ${all ? 'active' : ''}" data-grp-filter="all" type="button">全部<span class="n">${S.holdings.length}</span></button>`
+      + names.map(n => `<button class="grp-chip ${S.holdGroup === n ? 'active' : ''}" data-grp-filter="${he(n)}" type="button">${he(n)}<span class="n">${counts[n] || 0}</span></button>`).join('');
+    $$('#grpFilter [data-grp-filter]').forEach(b => {
+      if (b.__bound) return;
+      b.__bound = true;
+      b.addEventListener('click', () => {
+        S.holdGroup = b.dataset.grpFilter;
+        renderGroupFilter();
+        renderHoldingsTab(true);
+      });
+    });
+  }
+
+  // 分组收益卡：每组今日盈亏 / 持仓盈亏 / 已清仓 / 累计，点卡片即筛选该组。
+  function renderGroupStats() {
+    const box = $('#grpStats');
+    if (!box) return;
+    const cells = calcGroupSummary();
+    if (!cells.length) { box.innerHTML = ''; return; }
+    const maxAll = Math.max(1, ...cells.map(c => Math.abs(c.allTotal)));
+    box.innerHTML = cells.map(c => {
+      return `<div class="grp-card ${S.holdGroup === c.name ? 'active' : ''}" data-grp-card="${he(c.name)}" title="点此只看【${he(c.name)}】的持仓">
+        <div class="gt"><span>${he(c.name)}</span><span class="cnt">${c.count} 只 · 已填数量 ${c.covered}</span></div>
+        <div class="gv ${PNL_CLS(c.allTotal)}">${PNL_MONEY(c.allTotal)}</div>
+        <div class="gs">持仓 ${PNL_MONEY(c.total)} · 已清仓 ${PNL_MONEY(c.realized)}</div>
+        <div class="gs">今日 ${PNL_MONEY(c.day)} · ${PNL_PCT(c.dayPct)} · 持仓 ${PNL_PCT(c.totalPct)}</div>
+        <div class="gbar"><i style="width:${Math.abs(c.allTotal) / maxAll * 100}%;background:${c.allTotal >= 0 ? 'var(--up)' : 'var(--down)'}"></i></div>
+      </div>`;
+    }).join('');
+    $$('#grpStats [data-grp-card]').forEach(el => {
+      if (el.__bound) return;
+      el.__bound = true;
+      el.addEventListener('click', () => {
+        S.holdGroup = S.holdGroup === el.dataset.grpCard ? 'all' : el.dataset.grpCard;
+        renderGroupFilter();
+        renderGroupStats();
+        renderHoldingsTab(true);
+      });
+    });
+  }
+
+  // 分组历史盈亏：逐月 × 分组矩阵，金额来自 pnl_daily 里每天定格的分组。
+  function renderGroupHistory() {
+    const body = $('#grpHistBody');
+    if (!body) return;
+    const hist = (S.groupData && S.groupData.history) || {};
+    const monthly = hist.monthly || {};
+    const months = Object.keys(monthly).sort().reverse().slice(0, 12);
+    const names = groupOptions();
+    if (!months.length) {
+      body.innerHTML = '<div class="empty">暂无历史分组盈亏 · 每日 EOD 落盘后这里会按月显示各组贡献</div>';
+      return;
+    }
+    const sumRow = {};
+    let head = '<tr><th>月份</th>' + names.map(n => `<th>${he(n)}</th>`).join('') + '<th>合计</th></tr>';
+    const rowsHtml = months.map(m => {
+      const cell = monthly[m] || {};
+      const vals = names.map(n => PNL_N(cell[n]) || 0);
+      const tot = vals.reduce((a, b) => a + b, 0);
+      names.forEach((n, i) => { sumRow[n] = (sumRow[n] || 0) + vals[i]; });
+      return `<tr><td>${m}</td>${vals.map(v => `<td class="${upDown(v)}">${v ? PNL_MONEY(v) : '—'}</td>`).join('')}<td class="${upDown(tot)}"><b>${PNL_MONEY(tot)}</b></td></tr>`;
+    }).join('');
+    const grand = names.map(n => sumRow[n] || 0);
+    const all = grand.reduce((a, b) => a + b, 0);
+    const totalRow = `<tr class="tot"><td>近 ${months.length} 月合计</td>${grand.map(v => `<td class="${upDown(v)}">${v ? PNL_MONEY(v) : '—'}</td>`).join('')}<td class="${upDown(all)}">${PNL_MONEY(all)}</td></tr>`;
+    body.innerHTML = `<table><thead>${head}</thead><tbody>${rowsHtml}${totalRow}</tbody></table>`;
+  }
+
+  function bindGroupHistory() {
+    const show = $('#grpHistShow'), hide = $('#grpHistToggle');
+    const panel = $('#grpHistory');
+    if (show && !show.__bound) {
+      show.__bound = true;
+      show.addEventListener('click', () => {
+        renderGroupHistory();
+        panel.style.display = '';
+        show.parentElement.style.display = 'none';
+      });
+    }
+    if (hide && !hide.__bound) {
+      hide.__bound = true;
+      hide.addEventListener('click', () => {
+        panel.style.display = 'none';
+        show.parentElement.style.display = '';
+      });
+    }
+  }
+
+  // 表格分组标签就地修改 / 新增持仓时选组：共用一个小表单。
+  async function editGroup(h) {
+    const names = groupOptions().filter(n => n !== UNGROUPED);
+    const res = await modalForm({
+      title: `设置分组 · ${h.name || h.code}`,
+      desc: `当前：<b>${he(groupName(h))}</b><br/>留空 = 归「${UNGROUPED}」；可输入已有分组名或新建一个。`,
+      fields: [{ key: 'group', label: '分组名称', type: 'text',
+                 ph: names.length ? '如：' + names.slice(0, 3).join(' / ') : '如：AI 算力 / 高股息',
+                 value: (h.group || '') }],
+      okText: '保存分组',
+    });
+    if (!res) return;
+    const val = (res.find(x => x.key === 'group') || {}).value || '';
+    try {
+      const d = await apiSend('/api/holdings/' + encodeURIComponent(h.code), 'PATCH',
+        { group: val });
+      S.holdings = d.list;
+      toast(`${h.name || h.code} → ${groupName({ group: val })}`);
+      renderHoldingsTab();
+      renderGroupStats();
+    } catch (e) {
+      toast('分组保存失败：' + e.message, true);
+    }
+  }
+
   function calcPnlSummary(rows) {
     // 自然日只作兜底：正常情况下每行都带 as_of（该股行情所属交易日），见下方判定
     const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD 本地时区
@@ -6502,6 +6953,11 @@
         map.set(h.code, PRIVACY_MASK);                       // sh600887 → ••••••
         map.set(h.code.slice(2), alias);                     // 600887 → 标的A
       }
+    });
+    // 分组名属于用户自定义信息（如「核心仓」「AI 算力」），截图分享时一并遮掉。
+    // 用「分组·序号」代号保持筛选/统计卡片可对照，不同组不撞名。
+    groupOptions().filter(n => n !== UNGROUPED).forEach((n, i) => {
+      map.set(n, `分组${PRIVACY_LETTERS[i] || (i + 1)}`);
     });
     const keys = Array.from(map.keys()).filter(Boolean).sort((a, b) => b.length - a.length);
     if (!keys.length) return null;
@@ -6650,14 +7106,16 @@
     bindHoldViews();                 // 三视图切换 + 清仓股/日历首次加载
     privacyWatch();
     renderPnlSummary();
+    renderGroupStats();              // 分组收益卡（数据来自持仓视图，无需额外请求）
     // 调试/分享钩子：#hold=sh603198 直接选中某只持仓
     const hSel = location.hash.startsWith('#hold=') ? location.hash.slice(6) : null;
     if (hSel && S.holdings.some(h => h.code === hSel)) S.holdingCode = hSel;
     if (!S.holdingCode || !S.holdings.some(h => h.code === S.holdingCode)) {
       S.holdingCode = S.holdings[0] ? S.holdings[0].code : null;
     }
+    renderGroupFilter();
     if (!S.holdings.length) {
-      $('#holdingTable').innerHTML = '<tr><td colspan="16" class="empty">持仓为空 · 在关注页点「＋持仓」，或上方输入代码手动添加</td></tr>';
+      $('#holdingTable').innerHTML = '<tr><td colspan="17" class="empty">持仓为空 · 在关注页点「＋持仓」，或上方输入代码手动添加</td></tr>';
       $('#hdName').textContent = '—'; $('#hdCode').textContent = ''; $('#hdBadges').innerHTML = '';
       $('#holdingChart').innerHTML = '<div class="empty">暂无持仓</div>';
       $('#holdingLegend').innerHTML = '';
@@ -6665,13 +7123,18 @@
       $('#trackHead').innerHTML = ''; $('#trackTimeline').innerHTML = '';
       return;
     }
-    $('#holdingTable').innerHTML = S.holdings.map((h, hi) => {
+    const shown = S.holdings.filter(h => S.holdGroup === 'all' || groupName(h) === S.holdGroup);
+    $('#holdingTable').innerHTML = shown.map(h => {
       const sig = h.last_signal;
       const tr = h.tracking;
       const tracked = tr && tr.status === 'active';
+      const gn = groupName(h);
+      // 隐私代号按全清单下标取，筛选前后同一只票代号不变（见 privacyAliasOf）
+      const alias = privacyAliasOf(h.code, h.name);
       return `<tr data-code="${h.code}" class="${h.code === S.holdingCode ? 'selected' : ''}">
         <td class="num">${privacyCode(h.code)}</td>
-        <td>${S.privacy ? `<span title="已遮罩">${privacyAlias(hi)}</span>` : h.name}</td>
+        <td>${S.privacy ? `<span title="已遮罩">${alias}</span>` : h.name}</td>
+        <td><span class="grp-tag ${gn === UNGROUPED ? 'empty-tag' : ''}" data-grp="${h.code}" title="点击修改分组">${he(gn)}</span></td>
         <td class="num">${h.cost ? fmt(h.cost) : '<span style="color:var(--muted)">—</span>'}</td>
         <td class="num">${h.quantity ? Number(h.quantity).toLocaleString() : '<span style="color:var(--muted)">—</span>'}</td>
         <td class="num ${upDown(h.chg)}">${fmt(h.price)}</td>
@@ -6697,6 +7160,11 @@
       </tr>`;
     }).join('');
     $$('#holdingTable tr').forEach(tr => tr.addEventListener('click', () => { S.holdingCode = tr.dataset.code; renderHoldingsTab(true); }));
+    $$('#holdingTable [data-grp]').forEach(b => b.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const h = S.holdings.find(x => x.code === b.dataset.grp);
+      if (h) editGroup(h);
+    }));
     $$('#holdingTable [data-edit]').forEach(b => b.addEventListener('click', ev => {
       ev.stopPropagation();
       const h = S.holdings.find(x => x.code === b.dataset.edit);
@@ -11185,12 +11653,18 @@
     if (name === 'holdings') renderHoldingsTab(false);
     if (name === 'market') renderMarket();
     if (name === 'news') renderNewsTab(true);   // 离开页面时轮询暂停，回来必须强制重读索引
+    if (name === 'rumors') renderRumorsTab(true);
     setTimeout(() => {
       resizeAllCharts();
       fitListHeights();
     }, 30);
   }
   $$('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  // 支持 #tab 直达（如 #rumors），方便把某个页签链接直接发给别人
+  (() => {
+    const t = (location.hash || '').replace('#', '');
+    if (t && $$('#tabs button').some(b => b.dataset.tab === t)) switchTab(t);
+  })();
   window.addEventListener('resize', () => {
     resizeAllCharts();
     fitListHeights();
@@ -11401,7 +11875,13 @@
                          focusMeta: (focusPool && focusPool.meta) || null,
                          pnlHistory: (pnlStats && pnlStats.daily) || [],
                          realizedEntries: (pnlStats && pnlStats.realized_entries) || [],
-                         pnlRealized: (pnlStats && pnlStats.realized_total) || 0 });
+                         pnlRealized: (pnlStats && pnlStats.realized_total) || 0,
+                         // 分组：已清仓台账带 group、历史盈亏按组拆解，均来自 stats 接口
+                         groupData: {
+                           names: [...new Set((holdings || []).map(groupName))],
+                           realized: (pnlStats && pnlStats.realized_entries) || [],
+                           history: (pnlStats && pnlStats.group_history) || { daily: {}, monthly: {} },
+                         } });
       refreshHeldSet();
       privacyInit();                   // 恢复上次的遮罩状态（localStorage / ?privacy=1）
       privacyWatch();                  // 持仓页异步渲染的内容也会被补遮

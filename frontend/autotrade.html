@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自动交易 · 股票跟踪分析平台</title>
+<script>
+  // 首屏按本地缓存上色，随后由服务端配置校准，避免刷新闪一下。
+  try {
+    var __t = localStorage.getItem('astock_theme');
+    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
+  } catch (e) {}
+</script>
+<style>
+:root{
+  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
+  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8;
+  --violet:#a78bfa; --amber:#ffc069; --ok:#45d6c8; --warn:#ffc069; --err:#ff7a8a;
+}
+html[data-theme="light"]{
+  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
+  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52;
+  --violet:#b6551a; --amber:#b26a00; --ok:#0b7a52; --warn:#b26a00; --err:#e0392b;
+  color-scheme:light;
+}
+html[data-theme="light"] body{background-image:none}
+html[data-theme="light"] input::placeholder{color:#a99e93}
+html[data-theme="light"] h1{border-bottom:0}
+html[data-theme="light"] button.primary{background:linear-gradient(135deg,#ec7240,#e05d20);color:#fff;border-color:#e05d20}
+html[data-theme="light"] button.primary:hover{color:#fff;border-color:#c94a10}
+html[data-theme="light"] .card h2::before{background:var(--blue)}
+html[data-theme="light"] .card{box-shadow:0 2px 12px rgba(120,86,52,.07)}
+html[data-theme="light"] .dot.ok{box-shadow:0 0 8px rgba(11,122,82,.45)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);
+  font:13px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),
+                   radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent);}
+.wrap{max-width:960px;margin:0 auto;padding:18px 20px 30px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:18px;margin:0;letter-spacing:.4px;font-weight:650}
+h1 span{color:var(--violet)}
+.badge{font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--sub)}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(69,214,200,.6)}
+.dot.warn{background:var(--warn)}
+.grow{flex:1}
+button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:7px;
+  padding:7px 14px;cursor:pointer;font-size:12px}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button.primary{background:linear-gradient(135deg,rgba(90,169,255,.24),rgba(167,139,250,.22));
+  border-color:rgba(90,169,255,.5);font-weight:600;padding:9px 22px}
+button.primary:hover{color:#fff;border-color:var(--violet)}
+button:disabled{opacity:.5;cursor:not-allowed}
+a{color:var(--blue);text-decoration:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:14px 16px;
+  margin-bottom:12px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.card h2{font-size:12px;margin:0 0 3px;color:var(--txt);font-weight:650;letter-spacing:.6px;
+  display:flex;align-items:center;gap:8px}
+.card h2::before{content:"";width:3px;height:13px;border-radius:2px;background:var(--blue)}
+.card:nth-of-type(2) h2::before{background:var(--violet)}
+.card:nth-of-type(3) h2::before{background:var(--cyan)}
+.card .desc{color:var(--sub);font-size:11px;margin:0 0 12px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:11px}
+label{display:block;font-size:11px;color:var(--sub);margin-bottom:4px}
+label b{color:var(--txt);font-weight:500}
+input,select{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);
+  border-radius:7px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(90,169,255,.14)}
+input::placeholder{color:#5f7394}
+input.mono,select.mono{font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:5px;
+  background:rgba(69,214,200,.12);color:var(--ok);border:1px solid rgba(69,214,200,.28)}
+.chip.no{background:rgba(143,162,196,.10);color:var(--sub);border-color:var(--line)}
+.chip.warn{background:rgba(255,192,105,.12);color:var(--warn);border-color:rgba(255,192,105,.3)}
+.status{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11px;color:var(--sub);
+  margin-bottom:11px;padding-bottom:10px;border-bottom:1px solid rgba(120,160,220,.09)}
+.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.hint{font-size:11px;color:var(--sub);line-height:1.7}
+.msg{margin-top:11px;padding:9px 12px;border-radius:8px;font-size:12px;line-height:1.6;display:none;
+  border:1px solid rgba(69,214,200,.32);background:rgba(69,214,200,.08);color:var(--ok)}
+.msg.err{border-color:rgba(255,122,138,.38);background:rgba(255,122,138,.08);color:var(--err)}
+.msg.warn{border-color:rgba(255,192,105,.35);background:rgba(255,192,105,.08);color:var(--warn)}
+.safe{margin-top:14px;padding:11px 13px;border-radius:9px;font-size:11px;line-height:1.75;
+  border:1px solid rgba(255,192,105,.3);background:rgba(255,192,105,.06);color:var(--sub)}
+.safe b{color:var(--warn)}
+code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
+.preview{white-space:pre-wrap;font:11px/1.7 ui-monospace,Consolas,monospace;color:var(--txt);
+  background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:34px}
+.rule{font-size:11px;color:var(--sub);line-height:1.85}
+.rule b{color:var(--txt)}
+.rule div{padding:3px 0}
+footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
+  border-top:1px solid var(--line);padding-top:11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>自动交易 <span>/ AUTOTRADE</span></h1>
+  <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
+  <span class="badge">实例 <span id="inst">—</span></span>
+  <span class="grow"></span>
+  <a href="/static/config.html"><button>Key 配置</button></a>
+  <a href="/static/jobs.html"><button style="margin-left:6px">调度管理</button></a>
+  <a href="/static/ops.html"><button style="margin-left:6px">运行监控</button></a>
+  <a href="/"><button style="margin-left:6px">返回主界面</button></a>
+</header>
+
+<div id="alert"></div>
+
+<section class="card">
+  <h2>运行状态</h2>
+  <p class="desc">每个交易日盘后由 EOD ⑧b 自动执行；关闭状态下 EOD 不碰任何持仓。</p>
+  <div class="status">
+    <span>当前状态</span><span class="chip no" id="atChip">检查中…</span>
+    <span id="atHint"></span>
+  </div>
+  <div class="rule">
+    <div><b>建仓</b>：关注池里信号日=当天、type=buy、grade=A 的股票，按当日收盘价整手买入，已持有跳过，归入「MM-DD买点」组。</div>
+    <div><b>止损</b>：检查全部持仓（含手动建仓）——现价跌到成本价 −N%，或当前收益率较持仓以来最高收益率回撤 N 个百分点，按收盘价清仓结转。</div>
+  </div>
+</section>
+
+<form id="atForm" autocomplete="off">
+  <section class="card">
+    <h2>参数配置</h2>
+    <p class="desc">保存即写入后端配置，EOD 下次运行时生效；本机访问专用。</p>
+    <div class="row">
+      <div>
+        <label>总开关 <b>enabled</b>（默认关）</label>
+        <select id="at_enabled" class="mono">
+          <option value="false">关闭</option>
+          <option value="true">开启</option>
+        </select>
+      </div>
+      <div>
+        <label>每只买入金额 <b>amount_per_stock</b>（元）</label>
+        <input id="at_amount" type="number" min="100" max="10000000" step="1000" class="mono" placeholder="50000">
+      </div>
+      <div>
+        <label>止损阈值 <b>stop_loss_pct</b>（百分点）</label>
+        <input id="at_pct" type="number" min="0.5" max="50" step="0.5" class="mono" placeholder="8">
+      </div>
+    </div>
+    <div class="actions">
+      <button type="submit" class="primary">保存设置</button>
+      <button type="button" id="btnPreview">试算今日（不落盘）</button>
+      <button type="button" id="btnRun">立即执行（真实写入）</button>
+      <span class="hint" id="runHint"></span>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+</form>
+
+<section class="card">
+  <h2>试算结果</h2>
+  <p class="desc">只读预览今天会买什么、哪些持仓会触发止损，不写文件、不改持仓。</p>
+  <div class="preview" id="atPreview">点「试算今日」开始…</div>
+</section>
+
+<div class="safe">
+  <b>风险提示</b>：这是<b>系统内模拟记账</b>，不接券商真实下单。止损阈值作用于<b>全部持仓</b>，包括手动建仓的股票；
+  例如最高浮盈 +20% 回落到 +12%（回撤 8 个百分点）即触发清仓，成本价 −8% 那条线同样生效。
+  清仓会真实改写持仓与已实现盈亏台账，执行前建议先「试算今日」确认。
+</div>
+
+<footer>
+  接口：<code>GET/POST /api/autotrade/config</code> · <code>GET /api/autotrade/preview</code> ·
+  <code>POST /api/autotrade/run</code>，均为本机限定。<br>
+  峰值收益率单独存于 <code>backend/data-live/portfolio/autotrade_peaks.json</code>，不改动持仓表结构；
+  首次启用时老持仓以当天为基准初始化，不会立刻误触发。<br>
+  本页面为静态文件，走已有 <code>/static</code> 挂载；从静态预览打开时 <code>?api=</code> 会自动透传，不猜固定端口。<br>
+  以上为工具说明，不构成买卖建议。
+</footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('inst').textContent = location.host || '静态预览';
+
+const API_BASE = (() => {
+  const q = new URLSearchParams(location.search).get('api');
+  const raw = q || localStorage.getItem('astock_api_base') || '';
+  if (!raw) return '';
+  try {
+    const u = new URL(raw, location.href);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      if (q) localStorage.setItem('astock_api_base', u.origin);
+      return u.origin;
+    }
+  } catch (_) {}
+  return '';
+})();
+const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : '';
+document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
+
+async function getJson(path) {
+  const r = await fetch(API_BASE + path, {cache:'no-store'});
+  const j = await r.json();
+  if (!r.ok) throw new Error((j && j.detail) || ('HTTP ' + r.status));
+  if (j && j.code !== 0) throw new Error((j && j.detail) || '返回格式异常');
+  return j.data;
+}
+async function post(path, body) {
+  const r = await fetch(API_BASE + path, {
+    method:'POST', cache:'no-store',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body || {})
+  });
+  let j = null;
+  try { j = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error((j && (j.detail || j.message)) || ('HTTP ' + r.status));
+  if (!j || j.code !== 0) throw new Error((j && (j.detail || j.message)) || '返回格式异常');
+  return j.data;
+}
+function showMsg(text, kind) {
+  const m = $('msg');
+  m.className = 'msg' + (kind ? ' ' + kind : '');
+  m.innerHTML = text;
+  m.style.display = 'block';
+}
+function applyAutotrade(d) {
+  $('at_enabled').value = d.enabled ? 'true' : 'false';
+  $('at_amount').value = d.amount_per_stock;
+  $('at_pct').value = d.stop_loss_pct;
+  const c = $('atChip');
+  c.className = 'chip ' + (d.enabled ? 'yes' : 'no');
+  c.textContent = d.enabled ? '已开启' : '已关闭';
+  $('atHint').textContent = d.enabled
+    ? '已开启 · 每个交易日盘后由 EOD ⑧b 自动执行' : '已关闭 · EOD 不执行任何自动交易';
+}
+async function loadAutotrade() {
+  try {
+    applyAutotrade(await getJson('/api/autotrade/config'));
+    $('apiDot').className = 'dot ok';
+    $('apiText').textContent = '自动交易接口可用（仅本机）';
+  } catch (e) {
+    $('atChip').textContent = '读取失败';
+    $('apiDot').className = 'dot warn';
+    $('apiText').textContent = '接口不可用';
+    $('alert').innerHTML = '<div class="msg warn" style="display:block">无法读取自动交易配置：' +
+      esc(e.message) + '。请通过服务自己的地址打开本页，或确认服务是较新版本。</div>';
+  }
+}
+async function saveAutotrade(ev) {
+  if (ev) ev.preventDefault();
+  const payload = {
+    enabled: $('at_enabled').value === 'true',
+    amount_per_stock: Number($('at_amount').value),
+    stop_loss_pct: Number($('at_pct').value)
+  };
+  try {
+    applyAutotrade(await post('/api/autotrade/config', payload));
+    showMsg('自动交易设置已保存，EOD 下次运行生效。', '');
+  } catch (e) { showMsg('保存失败：' + esc(e.message), 'err'); }
+}
+function fmtPreview(d) {
+  const b = d.buy || {}, s = d.sell || {};
+  const made = (b.made || []).map(x =>
+    '  ' + x.name + ' ' + x.code + ' · ' + x.quantity + ' 股 @ ' + x.close +
+    ' ≈ ' + Number(x.amount).toLocaleString() + ' 元 · ' + x.group);
+  const sold = (s.sold || []).map(x =>
+    '  ' + x.name + ' ' + x.code + ' · ' + x.reason + ' · 收益率 ' + x.rate + '%');
+  return [
+    '日期 ' + d.date + ' · 开关 ' + (b.enabled ? '开' : '关') + ' · 止损阈值 ' + s.threshold + '%',
+    '【将建仓】' + (b.made || []).length + ' 只' + (made.length ? '\n' + made.join('\n') : ''),
+    '【将清仓】' + (s.sold || []).length + ' 只' + (sold.length ? '\n' + sold.join('\n') : ''),
+    (b.skipped || []).length ? '【跳过】' + b.skipped.map(x => x.code + '：' + x.reason).join('；') : '',
+    '注：试算不落盘；正式执行由 EOD 或「立即执行」触发。'
+  ].filter(Boolean).join('\n');
+}
+async function previewAutotrade() {
+  const el = $('atPreview');
+  el.textContent = '试算中…';
+  try { el.textContent = fmtPreview(await getJson('/api/autotrade/preview')); }
+  catch (e) { el.textContent = '试算失败：' + e.message; }
+}
+async function runAutotrade() {
+  if (!confirm('确认立即执行？将按当前配置真实修改持仓并结转已实现盈亏，不可一键撤销。建议先「试算今日」。')) return;
+  $('runHint').textContent = '执行中…';
+  try {
+    const d = await post('/api/autotrade/run', {});
+    const b = d.buy || {}, s = d.sell || {};
+    $('runHint').textContent = '完成：建仓 ' + (b.made || []).length + ' 只，清仓 ' + (s.sold || []).length + ' 只';
+    showMsg('已执行自动交易，持仓与已实现盈亏已更新。', '');
+    await loadAutotrade();
+  } catch (e) {
+    $('runHint').textContent = '执行失败';
+    showMsg('执行失败：' + esc(e.message), 'err');
+  }
+}
+
+$('atForm').addEventListener('submit', saveAutotrade);
+$('btnPreview').addEventListener('click', previewAutotrade);
+$('btnRun').addEventListener('click', runAutotrade);
+
+// 主题与主界面保持一致：先读本地缓存，再用服务端配置校准（只读，不依赖密钥接口）。
+(async function syncTheme() {
+  try {
+    const d = await getJson('/api/ui/theme');
+    const t = d && (d.theme || (d.ui && d.ui.theme));
+    if (t === 'light' || t === 'dark') {
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem('astock_theme', t); } catch (_) {}
+    }
+  } catch (_) {}
+})();
+
+loadAutotrade();
+</script>
+</body>
+</html>

@@ -47,10 +47,26 @@ def norm_code(raw: str) -> str:
 
 
 # ---------------------------------------------------------------- 读写
+UNGROUPED = "未分组"          # 没填分组的持仓归这里，前端筛选/统计统一用这个名字
+
+
+def clean_group(value) -> str | None:
+    """分组名规范化：去空白，空串/未分组都存 None（显示时再落成 UNGROUPED）。
+
+    存 None 而不是空串是为了兼容老数据（老记录压根没有 group 键），
+    也避免出现「」和「未分组」两个含义相同的分组把统计拆成两行。
+    """
+    s = (value or "").strip() if isinstance(value, str) else ""
+    if not s or s == UNGROUPED:
+        return None
+    return s[:24]                # 防止手滑贴一整段文本把表格撑爆
+
+
 def _seed() -> list[dict]:
     from config.universe import HOLDINGS
     now = datetime.now().isoformat(timespec="seconds")
-    return [dict(code=c, name=n, cost=None, quantity=None, added_at=now, note=None)
+    return [dict(code=c, name=n, cost=None, quantity=None,
+                 added_at=now, note=None, group=None)
             for c, n in HOLDINGS]
 
 
@@ -95,7 +111,11 @@ def load() -> list[dict]:
             return _seed()
         if not isinstance(rows, list):
             return _seed()
-        return [r for r in rows if isinstance(r, dict) and r.get("code")]
+        rows = [r for r in rows if isinstance(r, dict) and r.get("code")]
+        # 老数据没有 group 键：读时补默认值，避免下游 .get("group") 到处判空
+        for r in rows:
+            r.setdefault("group", None)
+        return rows
 
 
 def codes() -> list[str]:
@@ -103,7 +123,7 @@ def codes() -> list[str]:
 
 
 def add(code: str, name: str | None = None, cost: float | None = None,
-        quantity: float | None = None) -> tuple[dict, bool]:
+        quantity: float | None = None, group: str | None = None) -> tuple[dict, bool]:
     """新增或更新一条持仓。返回 (记录, 是否新建)"""
     code = norm_code(code)
     if not code:
@@ -118,10 +138,13 @@ def add(code: str, name: str | None = None, cost: float | None = None,
                     r["cost"] = cost
                 if quantity is not None:
                     r["quantity"] = quantity
+                if group is not None:
+                    r["group"] = clean_group(group)
                 _write(rows)
                 return r, False
         row = dict(code=code, name=name or code, cost=cost, quantity=quantity,
-                   added_at=datetime.now().isoformat(timespec="seconds"), note=None)
+                   added_at=datetime.now().isoformat(timespec="seconds"), note=None,
+                   group=clean_group(group))
         rows.append(row)
         _write(rows)
         return row, True
@@ -136,9 +159,19 @@ def update(code: str, **fields) -> dict | None:
                 for k in ("name", "cost", "quantity", "note"):
                     if k in fields and fields[k] is not None:
                         r[k] = fields[k]
+                # 分组：只有显式传值才改（None = 本次没传，不能误清）；
+                # 传空串 /「未分组」= 主动清空分组。
+                if "group" in fields and fields["group"] is not None:
+                    r["group"] = clean_group(fields["group"])
                 _write(rows)
                 return r
     return None
+
+
+def groups() -> list[str]:
+    """当前清单里出现过的分组名（不含「未分组」），按名称排序，供前端下拉/筛选"""
+    names = {r.get("group") for r in load() if r.get("group")}
+    return sorted(names)
 
 
 def remove(code: str) -> bool:

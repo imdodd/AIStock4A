@@ -39,6 +39,48 @@ class DataSource(ABC):
         self.close()
 
 
+def clean_qfq_bars(code: str, limit: int, source_fn, verbose: bool = False) -> tuple[list[dict], str]:
+    """取一段干净的同源前复权日 K，返回 (bars, 来源名)。
+
+    腾讯 qfq 在除权切换日自身就有口径缺陷：除权前的历史已按新因子缩小，
+    除权当日及之后却没缩，于是出现「24.81 → 17.00」这种假断层。主源抓回
+    后先用 engines.chart.fq_break_date 自检，检出断层就切 Tushare 的
+    daily × adj_factor 自算 qfq（整段按最新因子归一，同源无拼接）。
+
+    这是所有「需要干净前复权日 K」的入口共用的守门方法：
+    main._build_chart / jobs.rebuild_chart_fq 都走这里，避免各处重复写回退。
+    """
+    from engines.chart import fq_break_date
+
+    def clean(bars: list[dict]) -> bool:
+        if len(bars) < 60:
+            return False
+        dates = [b["date"] for b in bars]
+        rows = [[b.get("open"), b.get("close"), b.get("low"), b.get("high")] for b in bars]
+        return not fq_break_date(dates, rows, code=code)
+
+    try:
+        primary = normalize_nodes(source_fn([code], limit=limit).get(code) or [])
+    except Exception as e:
+        if verbose:
+            print(f"[qfq] {code} 主源失败：{type(e).__name__}: {e}")
+        primary = []
+    if clean(primary):
+        return primary, "primary"
+
+    try:
+        from datasource import tushare
+        ts_rows = tushare.stock_bars(code, limit=limit, fq="qfq")
+        if clean(ts_rows):
+            if verbose:
+                print(f"[qfq] {code} 主源复权断层 → 切 Tushare")
+            return ts_rows, "tushare"
+    except Exception as e:
+        if verbose:
+            print(f"[qfq] {code} Tushare 回退失败：{type(e).__name__}: {e}")
+    return primary, "unclean"
+
+
 def normalize_nodes(nodes: list[dict]) -> list[dict]:
     """把各数据源返回的原始节点统一成标准 bar（升序）
 

@@ -71,7 +71,16 @@ class Scheduler:
         for raw in FIXED_JOBS:
             j = dict(raw)
             j["custom"] = False
-            j["dedupe"] = "slot" if j["job_type"] == "news_round" else "trade_day"
+            # 半小时轮次任务必须按时间槽去重，否则一天只跑一次（trade_day 口径）。
+            # news_round=客观资讯、rumor_collect=传闻小作文，两者同频但独立通道。
+            # rumor_digest 按自然日去重：它 all_days=True，周末也要各自出一份早报；
+            # 若用 trade_day，周六周日会共用上一个交易日 key 而互相判重。
+            if j["job_type"] in ("news_round", "rumor_collect"):
+                j["dedupe"] = "slot"
+            elif j["job_type"] == "rumor_digest":
+                j["dedupe"] = "natural_day"
+            else:
+                j["dedupe"] = "trade_day"
             if j["id"] == "eod_close" and self.eod_cron:
                 j["cron"] = self.eod_cron
             out.append(j)
@@ -86,6 +95,9 @@ class Scheduler:
     def _run_key(self, job: dict, now: datetime) -> str:
         if job.get("dedupe") == "slot":
             return now.strftime("%Y-%m-%dT%H:%M")
+        if job.get("dedupe") == "natural_day":
+            # all_days 的日任务（小作文早报）：按自然日出 key，周末各自一份。
+            return now.date().isoformat()
         return cal.last_trading_day(now.date()).isoformat()
 
     # ------------------------------------------------------------ 执行

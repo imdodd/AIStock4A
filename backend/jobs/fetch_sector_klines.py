@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -339,9 +340,31 @@ def main(argv=None) -> int:
         # 发现 49 个板块末日期钉在 11-11 就是这样：每轮 EOD 都报成功，数据一天没动。
         fresh = []
         if mode == "全量":
-            cand = seed.get(pt) or []
-            if cand and (not local_last or cand[-1]["date"] > local_last):
-                fresh = cand
+            # 静态种子口径与申万官方/东财不一致（2026-12-03 事故：乘用车
+            # 种子 3100 vs 官方 12613），先试 Tushare 申万指数整段重建；
+            # 只有 Tushare 不可用时才退回种子，避免脏口径再次并入序列。
+            try:
+                from datasource import tushare
+                if tushare.available():
+                    digits = re.sub(r"\D", "", pt)
+                    sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
+                    if sw:
+                        rows = tushare.call("sw_daily", {
+                            "ts_code": sw,
+                            "start_date": tushare._start_date(args.limit),
+                            "end_date": datetime.now().strftime("%Y%m%d"),
+                        })
+                        cand = tushare._bars(rows)
+                        cand = [b for b in cand if b.get("date") and b.get("close")]
+                        if (len(cand) >= args.min
+                                and (not local_last or cand[-1]["date"] > local_last)):
+                            fresh, src = cand, "tushare"
+            except Exception:  # noqa: BLE001 - 备源失败继续走种子/东财
+                pass
+            if not fresh:
+                cand = seed.get(pt) or []
+                if cand and (not local_last or cand[-1]["date"] > local_last):
+                    fresh = cand
         if can_clist:
             srow = snap["rows"][bk]
             fresh = [{"date": snap_day, "open": srow["open"], "high": srow["high"],
@@ -379,6 +402,24 @@ def main(argv=None) -> int:
             if src == "东财":
                 time.sleep(min(0.5 * (2 ** (streak - 1)), REQ_SLEEP))
             continue
+        # 入库前量纲闸门：同日值若与本地相差 25% 以上，说明两源口径不同，
+        # 整批拒写。以前是先 merge 再检测、检测完又因「剩<60根」保留原样，
+        # 结果只告警不修，断层永久留库（11-17/11-18 的 106 个板块）。
+        local_byd = {b["date"]: b for b in (store.get(pt) or [])}
+        conflicts = []
+        for b in fresh:
+            lb = local_byd.get(b.get("date")) or {}
+            if lb.get("close") and b.get("close"):
+                ratio = float(b["close"]) / float(lb["close"])
+                if ratio > 1.25 or ratio < 0.8:
+                    conflicts.append((b["date"], round(ratio, 2)))
+                    break
+        if conflicts:
+            log(f"   [量纲拦截] {pt}←{bk} [{mode}/{src}] 同日 {conflicts[0][0]} "
+                f"比值 {conflicts[0][1]} 与本地口径不符，整批拒写（保留本地数据）", fh)
+            failed += 1
+            continue
+
         streak = 0                  # 成功即清零
         store[pt] = merge_bars(store.get(pt), fresh)
         new_last = (store[pt] or [{}])[-1].get("date")

@@ -14,12 +14,23 @@ import os
 import sys
 from datetime import datetime
 
-from data_paths import DATA_DIR
-HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # server/
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # backend/
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+# CLI 自己先加载 .env：data_paths 在导入期就锁定 ASTOCK_DATA_DIR，
+# 手工补录时若晚一步，就会写到 backend/data 的冻结夹具里。
+import env_loader  # noqa: E402
+env_loader.load_env()
+
+from data_paths import DATA_DIR  # noqa: E402
+
 import pnl  # noqa: E402
+import storage_runtime  # noqa: E402
+
+# db 档必须安装读写接线：pnl.record 写文件后要整表同步回 SQLite，
+# 否则服务侧（STORAGE_READ=db）读到的还是旧历史，盈亏日历会整月空白。
+storage_runtime.install_from_env()
 
 SNAP = os.path.join(DATA_DIR, "snapshot")
 

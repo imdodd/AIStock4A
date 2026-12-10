@@ -28,7 +28,7 @@ import time as _time
 from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -322,9 +322,30 @@ def holdings_pnl_history(limit: int = 10):
 
 @app.get("/api/holdings/pnl/stats")
 def holdings_pnl_stats():
-    """盈亏统计：按日 / 按月聚合 + 已清仓已实现台账"""
+    """盈亏统计：按日 / 按月聚合 + 已清仓已实现台账 + 分组历史"""
     import pnl
     return {"code": 0, "data": pnl.stats(), "meta": _meta()}
+
+
+@app.get("/api/holdings/groups")
+def holdings_groups():
+    """持仓分组汇总：当前持仓收益 + 已清仓收益 + 历史盈亏，按分组拆解。
+
+    每组金额 = 该组当前持仓盈亏 + 该组已清仓已实现；口径与 /api/holdings/pnl 一致。
+    前端据此画分组收益面板；历史逐日/逐月来自 pnl_daily 里定格的分组。
+    """
+    import pnl
+    rows = _holdings_view()
+    as_of = (_load("market.json") or {}).get("date")
+    items = [pnl.row_pnl(r, ref_date=as_of) for r in rows]
+    summary = pnl.group_summary(items, pnl.load_realized(), as_of=as_of)
+    stats = pnl.stats()
+    return {"code": 0,
+            "data": {**summary,
+                     "names": store.groups(),
+                     "history": stats.get("group_history") or {"daily": {}, "monthly": {}},
+                     "total_groups": len(summary["groups"])},
+            "meta": _meta()}
 
 
 @app.get("/api/holdings/pnl/calendar")
@@ -397,6 +418,7 @@ class HoldingIn(BaseModel):
     cost: float | None = None
     quantity: float | None = None
     note: str | None = None
+    group: str | None = None
 
 
 class HoldingPatch(BaseModel):
@@ -404,6 +426,7 @@ class HoldingPatch(BaseModel):
     quantity: float | None = None
     name: str | None = None
     note: str | None = None
+    group: str | None = None
 
 
 @app.post("/api/holdings")
@@ -414,12 +437,16 @@ def holdings_add(body: HoldingIn):
         raise HTTPException(400, "代码格式不对：请输入 6 位数字，或带 sh/sz/bj 前缀，如 002897 / sz002897")
     name = body.name or _resolve_name(code)
     try:
-        row, created = store.add(code, name=name, cost=body.cost, quantity=body.quantity)
+        row, created = store.add(code, name=name, cost=body.cost,
+                                 quantity=body.quantity, group=body.group)
     except ValueError as e:
         raise HTTPException(400, str(e))
     _chart_data(code)                      # 先把 K 线算好并缓存，避免前端点开空白
-    if body.note:
-        store.update(code, note=body.note)
+    # 备注与分组也走 update，让 db 档的写后同步一并触发（add 已带 group，
+    # 这里只在真的传了新值时再写，避免无谓地覆盖）。
+    if body.note or body.group is not None:
+        store.update(code, **{k: v for k, v in (("note", body.note),
+                                                ("group", body.group)) if v is not None})
     return {"code": 0,
             "data": dict(item=_holding_row(row), created=created, list=_holdings_view()),
             "meta": _meta()}
@@ -427,9 +454,9 @@ def holdings_add(body: HoldingIn):
 
 @app.patch("/api/holdings/{code}")
 def holdings_patch(code: str, body: HoldingPatch):
-    """改成本价 / 数量 / 备注"""
+    """改成本价 / 数量 / 备注 / 分组（group 传空串 = 清掉分组）"""
     row = store.update(code, cost=body.cost, quantity=body.quantity,
-                       name=body.name, note=body.note)
+                       name=body.name, note=body.note, group=body.group)
     if not row:
         raise HTTPException(404, f"{code} 不在持仓列表里")
     return {"code": 0, "data": dict(item=_holding_row(row), list=_holdings_view()), "meta": _meta()}
@@ -501,7 +528,7 @@ def holdings_delete(code: str):
     as_of = (_load("market.json") or {}).get("date")
     realized = pnl.record_realized(norm, row.get("name"), row.get("price"),
                                    row.get("cost"), row.get("quantity"), date=as_of,
-                                   buy_date=row.get("added_at"))
+                                   buy_date=row.get("added_at"), group=row.get("group"))
     # 删掉持仓 = 不再跟踪这只股票：方案停用 + 专属 job 撤掉。
     # 历史期次和简报保留，随时能查，只是不再往里追加新的一期。
     tracked = bool(tracking.load(norm))
@@ -850,7 +877,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
 from datasource.tencent import TencentSource          # noqa: E402
 from engines.stage import compute_series, STAGE_NAME    # noqa: E402
 from engines.pivot import scan                         # noqa: E402
-from engines.chart import chart_payload                # noqa: E402
+from engines.chart import chart_payload, fq_break_date  # noqa: E402
 
 _SRC: TencentSource | None = None
 _BENCH: dict[str, float] | None = None
@@ -930,11 +957,19 @@ def _chart_data(code: str, refresh: bool = False) -> dict | None:
             d = None
         if d:
             market_date = (_load("market.json") or {}).get("date")
-            if not market_date or (d.get("dates") and d["dates"][-1] >= market_date):
-                # 老缓存没有 turnover 字段时补一次（补到即写回，下次不再请求）
-                if not str(code).lower().startswith("pt"):
-                    _ensure_turnover(code, d)
-                return d
+            fresh = not market_date or (d.get("dates") and d["dates"][-1] >= market_date)
+            if fresh:
+                # 复权基准校验：除权后上游 qfq 会整体重算历史价，
+                # 若缓存只在尾部追加新 bar，就会留下「断崖式割裂」。
+                # 断层的缓存即使日期最新也不可用，强制现场全量重建。
+                if not str(code).lower().startswith("pt") and fq_break_date(
+                        d.get("dates"), d.get("bars"), code=code):
+                    d = None
+                else:
+                    # 老缓存没有 turnover 字段时补一次（补到即写回，下次不再请求）
+                    if not str(code).lower().startswith("pt"):
+                        _ensure_turnover(code, d)
+                    return d
     return _build_chart(code)
 
 
@@ -945,6 +980,7 @@ def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
     cost, qty = item.get("cost"), item.get("quantity")
     row = dict(code=code, name=name or code, cost=cost, quantity=qty,
                added_at=item.get("added_at"), note=item.get("note"),
+               group=item.get("group"),   # 分组：空 = 未分组，统计时统一落「未分组」
                as_of=None,          # 该股行情所属交易日，由下方 K 线缓存回填
                price=None, chg=None, sub=None, stage=None, stage_name=None,
                sub_confirmed=None, dist52=None, rs60=None, pivot=None, stop=None,
@@ -1093,8 +1129,9 @@ def _build_chart(code: str) -> dict | None:
     """现场抓 K 线 → 补换手率 → 算阶段 → 产出图表 payload，并写缓存"""
     try:
         safe_slug(code, "股票代码")     # 写缓存文件名同样要过穿越校验
-        bars = _src().fetch_kline([code], limit=420).get(code)
-        if not bars:
+        from datasource.base import clean_qfq_bars
+        bars, qsrc = clean_qfq_bars(code, 420, _src().fetch_kline, verbose=True)
+        if not bars or qsrc == "unclean":
             return None
         _attach_turnover(code, bars)
         rows = bars
@@ -1393,7 +1430,10 @@ def market_flow_sector(bk: str):
     # 成分股明细以前是直连无缓存：东财一限流就 502。和 ranking()/history() 一样
     # 落盘兜底；熔断期间直接读缓存，不再反复撞东财（越点越糟）。
     ck_path = os.path.join(CACHE_DIR, f"sectorflow_members_{bk}.json")
-    rows = attach_local(ranking()["rows"])
+    try:
+        rows = attach_local(ranking()["rows"])
+    except Exception:  # noqa: BLE001 - 东财全链路熔断时 ranking 也会失败，不能挡住备源
+        rows = []
     row = next((r for r in rows if r.get("bk") == bk), None)
     name = (row or {}).get("name") or bk
     members, pn = [], 1
@@ -1427,6 +1467,47 @@ def market_flow_sector(bk: str):
             fetch_err = e
 
     if fetch_err is not None:
+        # 东财不可用时先切 Tushare 备源（dc_member + 当日批量 daily/moneyflow），
+        # 拿不到再退回缓存；只有两者都空才 502。Tushare 为盘后口径，明确标注。
+        try:
+            from datasource import tushare
+            if tushare.available():
+                tmembers = tushare.sector_members(bk)
+                if tmembers:
+                    tname = (tushare._bk_name_map().get(bk + ".DC")
+                             or tushare._bk_name_map().get(bk) or name)
+                    tdays = []
+                    try:
+                        tdays = history(bk, 30).get("days") or []
+                    except Exception:  # noqa: BLE001
+                        pass
+                    mp = (_load_map() or {}).get(bk) or {}
+                    asof = _t.strftime("%Y-%m-%d %H:%M:%S")
+                    tdata = {
+                        "bk": bk, "name": tname, "total": len(tmembers),
+                        "members": sorted(tmembers,
+                                          key=lambda m: (m["main"] is not None, m["main"] or 0),
+                                          reverse=True),
+                        "days": tdays,
+                        "local": {
+                            "code": (row or {}).get("code"),
+                            "name": (row or {}).get("local_name"),
+                            "match": (row or {}).get("match") or mp.get("match") or "none",
+                            "coverage": (row or {}).get("coverage") or mp.get("coverage") or 0,
+                            "via": (row or {}).get("via") or mp.get("via"),
+                            "hits": (row or {}).get("hits") or mp.get("hits") or 0,
+                            "total": (row or {}).get("total") or mp.get("total") or 0,
+                            "stage": (row or {}).get("stage"), "rs60": (row or {}).get("rs60"),
+                        },
+                        "source": "tushare", "stale": False, "asof": asof,
+                        "note": (f"东财暂不可用（{str(fetch_err)[:60]}），已切 Tushare 盘后口径；"
+                                 "价格/资金为最近交易日收盘值"),
+                    }
+                    _write_json(ck_path, {"saved_at": asof, "data": tdata})
+                    _FLOW_SECTOR[bk] = (_t.time(), tdata)
+                    return {"code": 0, "data": tdata, "meta": _meta()}
+        except Exception:  # noqa: BLE001 - 备源失败继续走缓存
+            pass
         # 有缓存就降级返回（与板块列表一致：200 + stale，不让页面报错）
         ck = _read_json(ck_path) or {}
         cached = ck.get("data") or {}
@@ -1484,6 +1565,122 @@ def news_daily(date: str | None = None):
     if not d:
         raise HTTPException(404, f"暂无 {date or '任何日期'} 的资讯简报（每日自动化任务尚未产出）")
     return {"code": 0, "data": d, "meta": _meta()}
+
+
+# ---------------------------------------------------------------- 自动交易配置
+@app.get("/api/autotrade/config")
+def autotrade_get_config():
+    """自动交易参数（非密钥，可回显）；前端设置页回填用。"""
+    import autotrade_config
+    return {"code": 0, "data": autotrade_config.load(), "meta": _meta()}
+
+
+@app.post("/api/autotrade/config")
+def autotrade_set_config(request: Request, payload: dict = Body(...)):
+    """修改自动交易参数：只接受白名单三项，本机访问（同源）。写入即生效。"""
+    import autotrade_config
+    import config_api
+    config_api._check_local(request)
+    try:
+        data = autotrade_config.save(payload)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"code": 0, "data": data, "meta": _meta()}
+
+
+@app.get("/api/autotrade/preview")
+def autotrade_preview(date: str | None = None):
+    """只读试算：今天会买什么、哪些持仓会触发止损；不落盘、不改持仓。"""
+    import autotrade
+    if date:
+        safe_slug(date, "日期")
+    return {"code": 0,
+            "data": {"date": date or autotrade.market_date(),
+                     "buy": autotrade.buy_a_grade(date, dry_run=True),
+                     "sell": autotrade.check_and_sell(date, dry_run=True)},
+            "meta": _meta()}
+
+
+@app.post("/api/autotrade/run")
+def autotrade_run(date: str | None = None, buy_only: int = 0, sell_only: int = 0):
+    """手动触发一次自动交易（真实记账）。生产由 EOD 自动调；这里供补跑。"""
+    from scheduler import handlers
+    if date:
+        safe_slug(date, "日期")
+    ctx = {"dry_run": False, "trade_date": date}
+    return {"code": 0,
+            "data": handlers.h_autotrade(
+                {"date": date, "buy_only": bool(buy_only), "sell_only": bool(sell_only)}, ctx),
+            "meta": _meta()}
+
+
+# ---------------------------------------------------------------- 市场小作文早报
+# 传闻与事实严格隔离：这里只读 rumor_digest 产出的早报，不碰 news 事实层。
+RUMOR_DIR = os.path.join(SNAP, "rumors")
+
+
+@app.get("/api/rumors/index")
+def rumors_index(limit: int = 30):
+    """可用早报日期清单（倒序），供小作文页签切换日期。"""
+    try:
+        names = os.listdir(RUMOR_DIR)
+    except OSError:
+        names = []
+    dates = []
+    for n in names:
+        m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\.json", n)
+        if not m:
+            continue
+        day = m.group(1)
+        # md 不存在时早报仍可读（json 自带全文所需字段），不因此隐藏该日期
+        dates.append(day)
+    dates.sort(reverse=True)
+    return {"code": 0,
+            "data": {"dates": dates[:max(1, min(int(limit), 365))],
+                     "latest": dates[0] if dates else None},
+            "meta": _meta()}
+
+
+def _rumor_paths(date: str | None) -> tuple[str, str, str]:
+    day = safe_slug(date, "日期") if date else (rumors_index(limit=1)["data"]["latest"] or "")
+    if not day:
+        raise HTTPException(404, "暂无小作文早报（每日 8:30 整理任务尚未产出）")
+    day = safe_slug(day, "日期")
+    return day, os.path.join(RUMOR_DIR, day + ".json"), os.path.join(RUMOR_DIR, day + ".md")
+
+
+@app.get("/api/rumors/digest")
+def rumors_digest(date: str | None = None):
+    """某日小作文早报：结构化字段 + markdown 原文；不传 date 读最新一期。"""
+    day, jp, mp = _rumor_paths(date)
+    if not os.path.exists(jp):
+        raise HTTPException(404, f"暂无 {day} 的小作文早报")
+    try:
+        with open(jp, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError) as e:
+        raise HTTPException(500, f"{day} 早报读取失败：{type(e).__name__}")
+    try:
+        with open(mp, encoding="utf-8") as f:
+            markdown = f.read()
+    except OSError:
+        markdown = ""
+    d["markdown"] = markdown
+    return {"code": 0, "data": d, "meta": _meta()}
+
+
+@app.get("/api/rumors/raw")
+def rumors_raw(date: str | None = None):
+    """早报 markdown 原文，供浏览器直接打开与复制转发。"""
+    day, jp, mp = _rumor_paths(date)
+    if not os.path.exists(mp):
+        raise HTTPException(404, f"暂无 {day} 的早报原文")
+    try:
+        with open(mp, encoding="utf-8") as f:
+            text = f.read()
+    except OSError as e:
+        raise HTTPException(500, f"{day} 早报原文读取失败：{type(e).__name__}")
+    return Response(content=text, media_type="text/markdown; charset=utf-8")
 
 
 @app.get("/api/intraday/{code}")
