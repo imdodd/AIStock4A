@@ -1576,11 +1576,14 @@ def autotrade_get_config():
 
 
 @app.post("/api/autotrade/config")
-def autotrade_set_config(request: Request, payload: dict = Body(...)):
-    """修改自动交易参数：只接受白名单三项，本机访问（同源）。写入即生效。"""
+def autotrade_set_config(payload: dict = Body(...)):
+    """修改自动交易参数：只接受白名单三项（开关/金额/阈值，非密钥）。写入即生效。
+
+    不加 config_api._check_local：那是给「写密钥」接口用的本机硬校验，
+    request.client.host 只看直连 IP，生产经反向代理访问时会是网关 IP 而误判 403。
+    本接口只写三个数值开关，与持仓/分组等其它写接口一致，访问边界交由外层网关控制。
+    """
     import autotrade_config
-    import config_api
-    config_api._check_local(request)
     try:
         data = autotrade_config.save(payload)
     except ValueError as e:
