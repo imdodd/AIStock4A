@@ -4,6 +4,14 @@
 
 ## 2026-12-10
 
+### 修复「立即执行」误报建仓 0 只：run 接口返回结构与预览对齐
+
+生产反馈：试算（preview）能列出 8 只 A 档买点，但点「立即执行（真实写入）」后页面提示「建仓 0 只」，看着像没写进去。根因是两条路径的返回结构不一致——试算走服务进程内直接调用 `autotrade.buy_a_grade/check_and_sell(dry_run=True)`，返回 `{buy:{made,skipped}, sell:{sold,...}}`；而真实写入的 `POST /api/autotrade/run` 走 `h_autotrade` → 子进程 `jobs.autotrade_daily`，返回的是 `_subprocess` 的诊断字典 `{command, returncode, stdout_tail...}`，前端照 `d.buy.made` 读必然为空。子进程 stdout 的完整结果超 800 字符又会被 `stdout_tail` 截断，无法靠解析还原。
+
+修法：`main.autotrade_run` 改为**同进程直接调用** `buy_a_grade/check_and_sell(dry_run=False)`，返回与 preview 一致的 `{buy, sell}` 结构并带 `ok/error`；主服务启动时已 `install_from_env()` 装好 db 钩子，写入同样落 SQLite，与子进程路径等价（受控实验已验证子进程真实建仓 8 只进「12-10买点」组）。前端 `runAutotrade` 按 `made/sold/skipped` 真实数量提示，区分「无交易/全部跳过/成功」三种情况，去掉原来无条件弹「已更新」的误报；手动执行为强制语义（总开关关时也执行），并在提示里注明。
+
+验证：py_compile + 前端脚本语法通过；隔离目录受控实验确认写入真实落盘（持仓 11→19、8 只进组）；run 返回 `has_buy/has_sell=True` 字段链路打通。真实持仓/配置未被实验污染（仍关闭、11 只、12-10 组 0）。
+
 ### 自动交易（模拟记账）：A 档买点建仓 + 双条件止损
 
 新增一个完整的「信号 → 建仓 → 每日止损」记账闭环，**只操作本地持仓账本、不接券商下单**。配置落在 `data/portfolio/autotrade.json`（总开关 `enabled` 默认关、每只金额 `amount_per_stock` 默认 50000、止损阈值 `stop_loss_pct` 默认 8 个百分点），独立于密钥白名单体系；配置界面最初挂在 `config.html`，随后按使用反馈拆为独立页面 `frontend/autotrade.html`（见下方「自动交易配置页独立」）。

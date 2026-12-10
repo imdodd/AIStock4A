@@ -283,10 +283,37 @@ async function runAutotrade() {
   $('runHint').textContent = '执行中…';
   try {
     const d = await post('/api/autotrade/run', {});
+    if (d.ok === false) {
+      $('runHint').textContent = '执行失败';
+      showMsg('执行失败：' + esc(d.error || '未知错误'), 'err');
+      return;
+    }
     const b = d.buy || {}, s = d.sell || {};
-    $('runHint').textContent = '完成：建仓 ' + (b.made || []).length + ' 只，清仓 ' + (s.sold || []).length + ' 只';
-    showMsg('已执行自动交易，持仓与已实现盈亏已更新。', '');
+    const made = (b.made || []).length, sold = (s.sold || []).length;
+    const skipped = (b.skipped || []).length;
+    const detail = [
+      '建仓 ' + made + ' 只',
+      '清仓 ' + sold + ' 只',
+      skipped ? '跳过 ' + skipped + ' 只' : ''
+    ].filter(Boolean).join('，');
+    $('runHint').textContent = '完成：' + detail;
+
+    // 按真实结果提示：手动执行为强制（即使开关关闭也执行），只看实际产生的交易。
+    const forced = b.enabled === false || s.enabled === false;
+    if (made === 0 && sold === 0) {
+      const why = (b.skipped || []).length
+        ? '（' + (b.skipped || []).map(x => x.code + '：' + x.reason).join('；') + '）'
+        : '（当天无 A 档买点，且无持仓触发止损）';
+      showMsg('本次执行完成，但<b>没有产生交易</b>' + esc(why) + '。', 'warn');
+    } else {
+      showMsg('已执行自动交易：' + esc(detail) + '，持仓与已实现盈亏已更新。' +
+        (forced ? '<br><span class="hint">注：总开关当前为关闭，本次为你手动强制执行。</span>' : ''), '');
+    }
     await loadAutotrade();
+    // 执行后自动刷新试算区（若有内容），让用户立刻看到持仓变化
+    if ($('atPreview').textContent && !$('atPreview').textContent.startsWith('点「')) {
+      await previewAutotrade();
+    }
   } catch (e) {
     $('runHint').textContent = '执行失败';
     showMsg('执行失败：' + esc(e.message), 'err');

@@ -1606,15 +1606,28 @@ def autotrade_preview(date: str | None = None):
 
 @app.post("/api/autotrade/run")
 def autotrade_run(date: str | None = None, buy_only: int = 0, sell_only: int = 0):
-    """手动触发一次自动交易（真实记账）。生产由 EOD 自动调；这里供补跑。"""
-    from scheduler import handlers
+    """手动触发一次自动交易（真实记账）。生产由 EOD 自动调；这里供补跑。
+
+    直接同进程执行并返回与 preview 一致的 {buy, sell} 结构，前端才能读到
+    made/sold 数量。旧实现走 handler 子进程、返回的是 {command, returncode,
+    stdout_tail...} 诊断字典，前端读 d.buy 永远为空 → 误报「建仓 0 只」。
+    主服务启动时已 storage_runtime.install_from_env() 装好 db 钩子，写入同样落库。
+    """
+    import autotrade
     if date:
         safe_slug(date, "日期")
-    ctx = {"dry_run": False, "trade_date": date}
-    return {"code": 0,
-            "data": handlers.h_autotrade(
-                {"date": date, "buy_only": bool(buy_only), "sell_only": bool(sell_only)}, ctx),
-            "meta": _meta()}
+    day = date or autotrade.market_date()
+    out: dict = {"date": day}
+    try:
+        if not sell_only:
+            out["buy"] = autotrade.buy_a_grade(day, dry_run=False)
+        if not buy_only:
+            out["sell"] = autotrade.check_and_sell(day, dry_run=False)
+        out["ok"] = True
+    except Exception as e:                       # noqa: BLE001
+        out["ok"] = False
+        out["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+    return {"code": 0, "data": out, "meta": _meta()}
 
 
 # ---------------------------------------------------------------- 市场小作文早报
