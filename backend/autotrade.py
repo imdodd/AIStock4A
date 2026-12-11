@@ -1,19 +1,26 @@
-"""自动交易公共逻辑：关注池 A 档买点 → 模拟建仓；持仓 → 触发式模拟清仓。
+"""自动交易公共逻辑（模拟记账，不接券商）：A 档买点建仓 + 持仓退出 + 满仓换仓。
 
-这里全是「记账」，不接任何券商下单接口。两处复用点抽出来避免重复：
-  1. 收盘价解析（focus_pool 的 close/price；holdings 快照的 price）——数据源字段不一
-  2. 清仓结转（pnl.record_realized + store.remove，db 档自动同步）
-  3. 峰值收益率的持久化（独立 peaks.json，不动 holdings 表结构）
+方案 B（均衡闭环）：
+  1. 资金卡口：max_positions 只数上限 + max_total_amount 金额上限，先到先得；
+  2. 出口：成本止损 / 峰值回撤止盈（带门槛）/ 时间止损，三类清仓；
+  3. 换仓：满仓时新 A 档与持仓最弱者比较，生成提案；
+     swap_reminder=true  出提案等用户确认（不确认则下次 EOD 默认执行）；
+     swap_reminder=false 直接执行换仓。
+  4. 冷却：清仓后 cooldown_days 天内不再建同票。
+
+复用点抽出来避免重复：
+  * _close_position() 清仓结转（pnl.record_realized + store.remove + peaks.pop）
+  * _holdings_with_price() 持仓 × 收盘快照 × 收益率，一次算好供止损/换仓共用
+  * focus_close() 收盘价解析（focus_pool 的 close/price 字段不一）
 
 峰值口径：收益率 = (现价 − 成本) / 成本 × 100（百分点）。
-  触发条件二：当前收益率 ≤ 历史峰值 − 阈值（百分点）。
-  首次出现的持仓无历史峰值 → 用当天收益率建峰，本次不触发（避免刚开启就全清）。
+  回撤止盈：历史峰值 > peak_trail_min_gain 且 收益率 ≤ 峰值 − stop_loss_pct。
 """
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from data_paths import DATA_DIR
 
@@ -23,6 +30,7 @@ import store
 
 DIR = os.path.join(DATA_DIR, "portfolio")
 PEAKS_PATH = os.path.join(DIR, "autotrade_peaks.json")
+SWAP_PATH = os.path.join(DIR, "autotrade_swap.json")
 LOG_PATH = os.path.join(DIR, "autotrade.log")
 SNAP = os.path.join(DATA_DIR, "snapshot")
 
@@ -121,9 +129,201 @@ def save_peaks(peaks: dict[str, float]) -> None:
     _atomic_json(PEAKS_PATH, peaks)
 
 
+# ---------------------------------------------------------------- 公共：持仓估值
+def _holdings_with_price() -> tuple[list[dict], list[str]]:
+    """持仓 × 收盘快照 → 带 rate/amount/age_days 的列表；无报价代码单列。
+
+    供止损与换仓共用同一份估值，避免两处各算一遍导致候选不一致。
+    """
+    prices = snapshot_price_map()
+    rows, no_price = [], []
+    for r in store.load():
+        code = str(r.get("code") or "")
+        price = prices.get(code)
+        cost, qty = _num(r.get("cost")), _num(r.get("quantity"))
+        if price is None or not cost or cost <= 0 or not qty or qty <= 0:
+            no_price.append(code)
+            continue
+        rate = (price - cost) / cost * 100.0
+        added = str(r.get("added_at") or "")[:10]
+        age = None
+        if added:
+            try:
+                age = (datetime.now().date() - datetime.fromisoformat(added).date()).days
+            except Exception:
+                age = None
+        rows.append({"code": code, "name": r.get("name") or code, "price": price,
+                     "cost": cost, "quantity": qty, "rate": round(rate, 2),
+                     "amount": round(cost * qty, 2), "age_days": age,
+                     "group": r.get("group"), "added_at": added})
+    return rows, no_price
+
+
+def _close_position(r: dict, day: str, reason: str, peaks: dict[str, float]) -> dict:
+    """清仓结转公共函数：写已实现盈亏 + 删持仓 + 清峰值（db 档自动同步）。"""
+    code = str(r["code"])
+    pnl.record_realized(code, r.get("name"), r["price"], r["cost"], r["quantity"],
+                        date=day, buy_date=r.get("added_at") or "", group=r.get("group"))
+    store.remove(code)
+    peaks.pop(code, None)
+    return {"code": code, "name": r.get("name") or code, "price": r["price"],
+            "cost": r["cost"], "quantity": r["quantity"], "rate": r.get("rate"),
+            "peak": r.get("peak"), "reason": reason}
+
+
+def _cooldown_codes(day: str, days: int) -> set[str]:
+    """清仓后 days 个自然日内不再建仓的代码集合（从已实现台账反查）。"""
+    if days <= 0:
+        return set()
+    try:
+        base = datetime.fromisoformat(day).date()
+    except Exception:
+        base = datetime.now().date()
+    out = set()
+    for e in pnl.load_realized():
+        ds = str(e.get("date") or "")[:10]
+        if not ds or not e.get("code"):
+            continue
+        try:
+            elapsed = (base - datetime.fromisoformat(ds).date()).days
+        except Exception:
+            continue
+        if 0 <= elapsed < days:
+            out.add(str(e["code"]))
+    return out
+
+
+# ---------------------------------------------------------------- 换仓提案
+def load_swap() -> dict:
+    if not os.path.exists(SWAP_PATH):
+        return {}
+    try:
+        with open(SWAP_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_swap(obj: dict) -> None:
+    _atomic_json(SWAP_PATH, obj)
+
+
+def clear_swap() -> None:
+    if os.path.exists(SWAP_PATH):
+        os.remove(SWAP_PATH)
+
+
+def _swap_candidate(day: str, picks: list[dict], held_rows: list[dict],
+                    cfg: dict) -> dict | None:
+    """满仓时挑一对换仓候选：新 A 档质量分最高者 vs 持仓收益率最弱者。
+
+    只在「新票质量分 > 最弱持仓质量分代理」时生成——持仓没有质量分字段，
+    用收益率作弱者代理：最弱持仓 rate < time_stop_min_gain 才值得换，
+    避免把正常盈利的持仓换掉、无谓抬高换手。
+    """
+    if not picks or not held_rows or not bool(cfg.get("swap_enabled", True)):
+        return None
+    thr_gain = float(cfg.get("time_stop_min_gain", 3.0))
+    weakest = min(held_rows, key=lambda r: r["rate"])
+    if weakest["rate"] >= thr_gain:
+        return None
+    new = max(picks, key=lambda x: _num(x.get("quality")) or 0)
+    amount = autotrade_config.effective_amount_per_stock(cfg)
+    price = focus_close(new)
+    if not price:
+        return None
+    qty = int(amount / price // 100) * 100
+    if qty < 100:
+        return None
+    return {
+        "date": day, "status": "pending",
+        "reason": f"满仓换仓：最弱持仓 {weakest['code']} 收益 {weakest['rate']:+.2f}% "
+                  f"< {thr_gain:g}%，新 A 档 {new.get('code')} 质量分 "
+                  f"{new.get('quality')} 更优",
+        "out": weakest,
+        "in": {"code": store.norm_code(str(new.get("code") or "")),
+               "name": new.get("name") or str(new.get("code") or ""),
+               "price": price, "quantity": qty,
+               "amount": round(qty * price, 2),
+               "quality": _num(new.get("quality")),
+               "group": group_for(day)},
+    }
+
+
+def apply_swap(day: str | None = None, decision: str | None = None,
+               dry_run: bool = False) -> dict:
+    """执行/处理换仓提案。
+
+    decision=None 按配置走：swap_reminder=false 直接换；true 只保留提案等确认。
+    decision='accept' 执行；='dismiss' 丢弃并锁定当日；='auto' 供 EOD 处理跨日未确认。
+    """
+    cfg = autotrade_config.load()
+    day = day or market_date()
+    plan = load_swap()
+    if not plan or plan.get("status") != "pending":
+        return {"ok": True, "date": day, "action": "none", "reason": "无待处理提案"}
+    if decision is None:
+        decision = "auto" if not bool(cfg.get("swap_reminder", True)) else "hold"
+
+    if decision == "dismiss":
+        plan["status"] = "dismissed"
+        plan["decided_on"] = day
+        if not dry_run:
+            save_swap(plan)
+        return {"ok": True, "date": day, "action": "dismissed", "plan": plan}
+
+    if decision == "hold":
+        return {"ok": True, "date": day, "action": "hold", "plan": plan}
+
+    # accept / auto：卖出 out、买入 in
+    out_r, in_r = plan.get("out") or {}, plan.get("in") or {}
+    peaks = load_peaks()
+    sold = bought = None
+    if not dry_run:
+        # 卖出用当前快照价复核（提案可能跨日），结转按复核价
+        fresh = {r["code"]: r for r in _holdings_with_price()[0]}
+        real_out = fresh.get(out_r.get("code"))
+        if real_out:
+            sold = _close_position(real_out, day, "换仓换出", peaks)
+        in_code = str(in_r.get("code") or "")
+        if in_code:
+            store.add(in_code, name=in_r.get("name"), cost=in_r.get("price"),
+                      quantity=float(in_r.get("quantity") or 0),
+                      group=in_r.get("group"))
+            peaks[in_code] = 0.0
+            bought = {"code": in_code, "name": in_r.get("name"),
+                      "price": in_r.get("price"), "quantity": in_r.get("quantity"),
+                      "amount": in_r.get("amount")}
+        save_peaks(peaks)
+        plan["status"] = "accepted" if decision == "accept" else "auto"
+        plan["decided_on"] = day
+        save_swap(plan)
+    return {"ok": True, "date": day, "action": decision,
+            "sold": sold or out_r, "bought": bought or in_r, "plan": plan}
+
+
+def expire_swap(day: str | None = None, dry_run: bool = False) -> dict:
+    """EOD 前置步骤：跨日仍未确认的提案按默认换仓执行。
+
+    语义：提醒模式下出了提案，用户当天没点「确认」也没点「保持不动」，
+    则下一个 EOD 自动执行（否则不确认就永远不换，资金卡口形同虚设）。
+    只在提案日期 < 今天时处理；当天提案不提前执行。
+    """
+    cfg = autotrade_config.load()
+    day = day or market_date()
+    plan = load_swap()
+    if not plan or plan.get("status") != "pending":
+        return {"ok": True, "date": day, "action": "none"}
+    pd = str(plan.get("date") or "")
+    if pd >= day:
+        return {"ok": True, "date": day, "action": "wait", "reason": "当天提案等确认"}
+    return apply_swap(day, decision="auto", dry_run=dry_run)
+
+
 # ---------------------------------------------------------------- 建仓
 def buy_a_grade(day: str | None = None, dry_run: bool = False) -> dict:
-    """当天关注池 A 档买点 → 按收盘价整手建仓；已持有跳过。"""
+    """当天 A 档买点 → 资金卡口内按收盘价整手建仓；满仓时生成换仓提案。"""
     cfg = autotrade_config.load()
     day = day or market_date()
     group = group_for(day)
@@ -141,8 +341,13 @@ def buy_a_grade(day: str | None = None, dry_run: bool = False) -> dict:
              and str(x.get("date") or "")[:10] == day
              and str(x.get("grade") or "").upper() == "A"]
     held = set(store.codes())
-    amount = float(cfg["amount_per_stock"])
-    made, skipped = [], []
+    held_rows, _ = _holdings_with_price()
+    amount = autotrade_config.effective_amount_per_stock(cfg)
+    max_pos = int(cfg["max_positions"])
+    max_total = float(cfg["max_total_amount"])
+    cooling = _cooldown_codes(day, int(cfg["cooldown_days"]))
+    used = round(sum(r["amount"] for r in held_rows), 2)
+    made, skipped, swap = [], [], None
 
     for it in picks:
         code = store.norm_code(str(it.get("code") or ""))
@@ -153,13 +358,28 @@ def buy_a_grade(day: str | None = None, dry_run: bool = False) -> dict:
         if code in held:
             skipped.append({"code": code, "reason": "已持有，跳过"})
             continue
-        qty = int(amount / price // 100) * 100       # A 股一手 100 股
+        if code in cooling:
+            skipped.append({"code": code, "reason": f"冷却期内（{cfg['cooldown_days']}天）"})
+            continue
+        qty = int(amount / price // 100) * 100
         if qty < 100:
             skipped.append({"code": code, "reason": f"单价 {price} 买不到一手"})
             continue
+        need = qty * price
+        full_by_num = len(held_rows) + len(made) >= max_pos
+        full_by_amt = used + sum(r["amount"] for r in made) + need > max_total
+        if full_by_num or full_by_amt:
+            skipped.append({"code": code, "reason":
+                            f"资金卡口：持仓{len(held_rows)}/{max_pos}只、"
+                            f"金额{used:,.0f}/{max_total:,.0f}元"})
+            if swap is None:
+                swap = _swap_candidate(day, picks, held_rows, cfg)
+                if swap:
+                    swap["trigger"] = "持仓数上限" if full_by_num else "金额上限"
+            continue
         row = {"code": code, "name": it.get("name") or code,
                "close": price, "quantity": qty, "cost": price,
-               "amount": round(qty * price, 2), "group": group}
+               "amount": round(need, 2), "group": group}
         if dry_run:
             made.append({**row, "dry_run": True})
             continue
@@ -167,64 +387,70 @@ def buy_a_grade(day: str | None = None, dry_run: bool = False) -> dict:
         made.append(row)
         held.add(code)
 
+    if not dry_run and swap and bool(cfg.get("swap_reminder", True)):
+        save_swap(swap)                    # 提醒模式：落提案等确认，不自动换
     if not dry_run and made:
-        # 峰值：新仓第一天收益率 0，先建峰，后续由 sell 阶段滚动更新
         peaks = load_peaks()
         for r in made:
             peaks[r["code"]] = 0.0
         save_peaks(peaks)
         log(f"[自动建仓] {day} 分组={group} 新建 {len(made)} 只，跳过 {len(skipped)} 只；"
-            f"金额 {sum(r['amount'] for r in made):,.0f} 元")
-    return {"ok": True, "date": day, "group": group, "enabled": bool(cfg["enabled"]),
-            "made": made, "skipped": skipped}
+            f"金额 {sum(r['amount'] for r in made):,.0f} 元；"
+            f"持仓 {len(held_rows)+len(made)}/{max_pos}，占用 {used+sum(r['amount'] for r in made):,.0f}/{max_total:,.0f}，"
+            f"单票 {amount:,.0f}（{'自动' if bool(cfg.get('auto_amount', True)) else '手动'}）")
+    return {"ok": True, "date": day, "group": group,
+            "enabled": bool(cfg["enabled"]),
+            "cap": {"max_positions": max_pos, "max_total_amount": max_total,
+                    "unit_amount": amount, "auto_amount": bool(cfg.get("auto_amount", True)),
+                    "used_amount": round(used + sum(r["amount"] for r in made), 2),
+                    "held_count": len(held_rows) + len(made)},
+            "made": made, "skipped": skipped, "swap_proposal": swap}
 
 
-# ---------------------------------------------------------------- 止损
+# ---------------------------------------------------------------- 止损 + 时间止损
 def check_and_sell(day: str | None = None, dry_run: bool = False) -> dict:
-    """全部持仓的止损检查：成本 −pct 或 峰值回撤 pct 个百分点。"""
+    """全部持仓退出检查：成本止损 / 峰值回撤止盈 / 时间止损。"""
     cfg = autotrade_config.load()
     day = day or market_date()
     thr = float(cfg["stop_loss_pct"])
-    prices = snapshot_price_map()
+    min_gain = float(cfg.get("peak_trail_min_gain", 8.0))
+    t_days = int(cfg.get("time_stop_days", 10))
+    t_min = float(cfg.get("time_stop_min_gain", 3.0))
+    rows, no_price = _holdings_with_price()
     peaks = load_peaks()
-    rows = store.load()
-    sold, kept, no_price = [], [], []
+    sold, kept = [], []
 
     for r in rows:
-        code = str(r.get("code") or "")
-        price = prices.get(code)
-        if price is None:
-            no_price.append(code)
-            continue
-        cost = _num(r.get("cost"))
-        qty = _num(r.get("quantity"))
-        if not cost or cost <= 0 or not qty or qty <= 0:
-            no_price.append(code)          # 没有成本/数量，算不出收益率，不动
-            continue
-        rate = (price - cost) / cost * 100.0
+        code = r["code"]
+        rate = _num(r["rate"]) or 0.0
         prev_peak = peaks.get(code)
-        hit_cost = price <= cost * (1 - thr / 100.0)
-        hit_peak = prev_peak is not None and rate <= prev_peak - thr
-        if hit_cost or hit_peak:
-            item = {"code": code, "name": r.get("name") or code, "price": price,
-                    "cost": cost, "quantity": qty, "rate": round(rate, 2),
-                    "peak": prev_peak, "reason": "成本止损" if hit_cost else "峰值回撤"}
+        hit_cost = r["price"] <= r["cost"] * (1 - thr / 100.0)
+        trail_on = prev_peak is not None and prev_peak > min_gain
+        hit_peak = trail_on and rate <= prev_peak - thr
+        age = r["age_days"]
+        hit_time = (t_days > 0 and age is not None and age >= t_days and rate < t_min)
+        if hit_cost or hit_peak or hit_time:
+            reason = "成本止损" if hit_cost else ("峰值回撤" if hit_peak else "时间止损")
+            enriched = {**r, "peak": prev_peak}
             if not dry_run:
-                pnl.record_realized(code, item["name"], price, cost, qty,
-                                    date=day, buy_date=str(r.get("added_at") or "")[:10],
-                                    group=r.get("group"))
-                store.remove(code)
-                peaks.pop(code, None)
-            sold.append(item)
+                sold.append(_close_position(enriched, day, reason, peaks))
+            else:
+                sold.append({"code": code, "name": r["name"], "price": r["price"],
+                             "cost": r["cost"], "quantity": r["quantity"],
+                             "rate": rate, "peak": prev_peak, "reason": reason,
+                             "age_days": age})
         else:
-            # 峰值只在未触发时滚动；首次出现用当天收益率建峰
             peaks[code] = max(prev_peak if prev_peak is not None else rate, rate)
-            kept.append({"code": code, "rate": round(rate, 2), "peak": round(peaks[code], 2)})
+            kept.append({"code": code, "rate": round(rate, 2),
+                         "peak": round(peaks[code], 2), "age_days": age})
 
     if not dry_run:
         save_peaks(peaks)
         if sold:
-            log(f"[自动止损] {day} 阈值={thr}% 清仓 {len(sold)} 只：" +
+            log(f"[自动退出] {day} 阈值={thr}% 门槛={min_gain}% 时间={t_days}日/{t_min}% "
+                "清仓 " + str(len(sold)) + " 只：" +
                 "，".join(f"{x['code']}({x['reason']} {x['rate']:+.1f}%)" for x in sold))
-    return {"ok": True, "date": day, "threshold": thr, "enabled": bool(cfg["enabled"]),
+    return {"ok": True, "date": day, "threshold": thr, "min_gain": min_gain,
+            "time_stop": {"days": t_days, "min_gain": t_min},
+            "enabled": bool(cfg["enabled"]),
             "sold": sold, "kept": kept, "no_price": no_price}

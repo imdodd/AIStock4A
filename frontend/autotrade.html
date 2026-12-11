@@ -118,7 +118,10 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </div>
   <div class="rule">
     <div><b>建仓</b>：关注池里信号日=当天、type=buy、grade=A 的股票，按当日收盘价整手买入，已持有跳过，归入「MM-DD买点」组。</div>
-    <div><b>止损</b>：检查全部持仓（含手动建仓）——现价跌到成本价 −N%，或当前收益率较持仓以来最高收益率回撤 N 个百分点，按收盘价清仓结转。</div>
+    <div><b>止损</b>：成本价 −N%；或峰值曾超 M% 后回撤 N 个百分点；或持有满 N 天收益仍低于门槛（时间止损）。三者任一触发即按收盘价清仓结转。</div>
+    <div><b>资金卡口</b>：最多持有 N 只、占用不超过 N 元（账户按 100 万，默认 60% 即 60 万）；同票清仓后 N 天内不再建仓。</div>
+    <div><b>单票金额</b>：自动模式下 = 最大占用金额 ÷ 最大持仓数（默认 60 万 ÷ 12 = 5 万），改任一数值会实时重算；手动模式才用你填的金额。这样不会出现「填 20 只、按 5 万实际只买 12 只」的错位。</div>
+    <div><b>换仓</b>：满仓时若出现更优 A 档，系统挑出最弱持仓生成换仓提案。开提醒则页面提示、等你确认（不确认则下一个 EOD 默认执行）；关提醒则直接换；点「保持不动」则当日不换。</div>
   </div>
 </section>
 
@@ -135,12 +138,67 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
         </select>
       </div>
       <div>
-        <label>每只买入金额 <b>amount_per_stock</b>（元）</label>
+        <label>单票金额模式 <b>auto_amount</b></label>
+        <select id="at_auto_amount" class="mono">
+          <option value="true">自动（总金额 ÷ 股票池数量）</option>
+          <option value="false">手动（自己填金额）</option>
+        </select>
+      </div>
+      <div>
+        <label>每只买入金额 <b>amount_per_stock</b>（元）<span id="atAmtTag" class="chip" style="margin-left:6px"></span></label>
         <input id="at_amount" type="number" min="100" max="10000000" step="1000" class="mono" placeholder="50000">
       </div>
       <div>
         <label>止损阈值 <b>stop_loss_pct</b>（百分点）</label>
         <input id="at_pct" type="number" min="0.5" max="50" step="0.5" class="mono" placeholder="8">
+      </div>
+      <div>
+        <label>回撤止盈门槛 <b>peak_trail_min_gain</b>（峰值需 &gt; 此值才启用）</label>
+        <input id="at_min_gain" type="number" min="0" max="100" step="0.5" class="mono" placeholder="8">
+      </div>
+    </div>
+    <div class="row" style="margin-top:11px">
+      <div>
+        <label>最大持仓数 / 股票池数量 <b>max_positions</b>（只）</label>
+        <input id="at_max_pos" type="number" min="1" max="500" step="1" class="mono" placeholder="12">
+      </div>
+      <div>
+        <label>最大占用金额 <b>max_total_amount</b>（元，账户按 100 万）</label>
+        <input id="at_max_amt" type="number" min="10000" max="1000000000" step="10000" class="mono" placeholder="600000">
+      </div>
+      <div>
+        <label>同票冷却 <b>cooldown_days</b>（清仓后 N 天内不再买）</label>
+        <input id="at_cooldown" type="number" min="0" max="365" step="1" class="mono" placeholder="30">
+      </div>
+    </div>
+    <div class="row" style="margin-top:11px">
+      <div>
+        <label>时间止损天数 <b>time_stop_days</b>（持有满 N 天收益不达标则出）</label>
+        <input id="at_ts_days" type="number" min="0" max="365" step="1" class="mono" placeholder="10">
+      </div>
+      <div>
+        <label>时间止损收益门槛 <b>time_stop_min_gain</b>（百分点）</label>
+        <input id="at_ts_gain" type="number" min="-50" max="100" step="0.5" class="mono" placeholder="3">
+      </div>
+    </div>
+    <div class="row" style="margin-top:11px">
+      <div>
+        <label>启用换仓 <b>swap_enabled</b></label>
+        <select id="at_swap_on" class="mono">
+          <option value="true">启用（满仓时换新票）</option>
+          <option value="false">关闭（满仓只跳过）</option>
+        </select>
+      </div>
+      <div>
+        <label>换仓前提醒确认 <b>swap_reminder</b></label>
+        <select id="at_swap_remind" class="mono">
+          <option value="true">提醒（出提案等我确认）</option>
+          <option value="false">不提醒（默认直接换）</option>
+        </select>
+      </div>
+      <div>
+        <label>每日最多换仓 <b>swap_max_per_day</b>（只）</label>
+        <input id="at_swap_max" type="number" min="0" max="50" step="1" class="mono" placeholder="1">
       </div>
     </div>
     <div class="actions">
@@ -153,22 +211,37 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 </form>
 
+<section class="card" id="swapCard" style="display:none;border-color:rgba(255,192,105,.4)">
+  <h2>待确认换仓 <span class="chip warn" id="swapDate"></span></h2>
+  <p class="desc" id="swapReason"></p>
+  <div class="preview" id="swapDetail"></div>
+  <div class="actions">
+    <button class="primary" id="btnSwapAccept">确认换仓</button>
+    <button id="btnSwapDismiss">保持不动</button>
+    <span class="hint">确认=立即换出弱票并买入新票；保持不动=本次不换；什么都不点，下一个 EOD 会按默认换仓执行。</span>
+  </div>
+  <div class="msg" id="swapMsg"></div>
+</section>
+
 <section class="card">
   <h2>试算结果</h2>
-  <p class="desc">只读预览今天会买什么、哪些持仓会触发止损，不写文件、不改持仓。</p>
+  <p class="desc">只读预览今天会买什么、哪些持仓会触发止损、是否有换仓提案，不写文件、不改持仓。</p>
   <div class="preview" id="atPreview">点「试算今日」开始…</div>
 </section>
 
 <div class="safe">
   <b>风险提示</b>：这是<b>系统内模拟记账</b>，不接券商真实下单。止损阈值作用于<b>全部持仓</b>，包括手动建仓的股票；
-  例如最高浮盈 +20% 回落到 +12%（回撤 8 个百分点）即触发清仓，成本价 −8% 那条线同样生效。
+  例如峰值收益 +20%（已超过门槛 8%）回落到 +12%，回撤 8 个百分点即触发清仓，成本价 −8% 那条线同样生效。
+  若峰值从未超过门槛（如最高只到 +5%），回撤止盈不启用，只走成本止损，避免微涨后按回撤误清。
   清仓会真实改写持仓与已实现盈亏台账，执行前建议先「试算今日」确认。
 </div>
 
 <footer>
   接口：<code>GET/POST /api/autotrade/config</code> · <code>GET /api/autotrade/preview</code> ·
-  <code>POST /api/autotrade/run</code>，均为本机限定。<br>
-  峰值收益率单独存于 <code>backend/data-live/portfolio/autotrade_peaks.json</code>，不改动持仓表结构；
+  <code>POST /api/autotrade/run</code> · <code>GET /api/autotrade/swap</code> ·
+  <code>POST /api/autotrade/swap/decision</code>，均为本机限定。<br>
+  峰值与换仓提案分别存于 <code>backend/data-live/portfolio/autotrade_peaks.json</code> 与
+  <code>autotrade_swap.json</code>，不改动持仓表结构；
   首次启用时老持仓以当天为基准初始化，不会立刻误触发。<br>
   本页面为静态文件，走已有 <code>/static</code> 挂载；从静态预览打开时 <code>?api=</code> 会自动透传，不猜固定端口。<br>
   以上为工具说明，不构成买卖建议。
@@ -222,21 +295,72 @@ function showMsg(text, kind) {
   m.innerHTML = text;
   m.style.display = 'block';
 }
+// 自动模式：单票金额 = 最大占用金额 ÷ 股票池数量；与后端 effective_amount_per_stock 同口径。
+function calcUnitAmount() {
+  const total = Number($('at_max_amt').value) || 0;
+  const n = Number($('at_max_pos').value) || 0;
+  return n > 0 && total > 0 ? Math.round(total / n * 100) / 100 : 0;
+}
+function isAutoAmount() { return $('at_auto_amount').value === 'true'; }
+function syncAmountField() {
+  const auto = isAutoAmount();
+  const tag = $('atAmtTag');
+  $('at_amount').readOnly = auto;
+  if (auto) {
+    const unit = calcUnitAmount();
+    $('at_amount').value = unit;
+    tag.textContent = '自动算 ' + unit.toLocaleString() + ' 元/只';
+    tag.className = 'chip';
+  } else {
+    tag.textContent = '手动';
+    tag.className = 'chip no';
+  }
+}
 function applyAutotrade(d) {
   $('at_enabled').value = d.enabled ? 'true' : 'false';
-  $('at_amount').value = d.amount_per_stock;
+  $('at_auto_amount').value = d.auto_amount === false ? 'false' : 'true';
+  $('at_amount').value = d.effective_amount != null ? d.effective_amount : d.amount_per_stock;
   $('at_pct').value = d.stop_loss_pct;
+  $('at_min_gain').value = d.peak_trail_min_gain;
+  $('at_max_pos').value = d.max_positions;
+  $('at_max_amt').value = d.max_total_amount;
+  $('at_cooldown').value = d.cooldown_days;
+  $('at_ts_days').value = d.time_stop_days;
+  $('at_ts_gain').value = d.time_stop_min_gain;
+  $('at_swap_on').value = d.swap_enabled ? 'true' : 'false';
+  $('at_swap_remind').value = d.swap_reminder ? 'true' : 'false';
+  $('at_swap_max').value = d.swap_max_per_day;
   const c = $('atChip');
   c.className = 'chip ' + (d.enabled ? 'yes' : 'no');
   c.textContent = d.enabled ? '已开启' : '已关闭';
   $('atHint').textContent = d.enabled
     ? '已开启 · 每个交易日盘后由 EOD ⑧b 自动执行' : '已关闭 · EOD 不执行任何自动交易';
+  syncAmountField();
+}
+function renderSwap(p) {
+  const card = $('swapCard');
+  if (!p || p.status !== 'pending') { card.style.display = 'none'; return; }
+  card.style.display = '';
+  $('swapDate').textContent = p.date || '';
+  $('swapReason').textContent = p.reason || '满仓换仓提案';
+  const o = p.out || {}, n = p.in || {};
+  $('swapDetail').textContent = [
+    '换出：' + (o.name || '') + ' ' + (o.code || '') + ' · 收益率 ' + (o.rate == null ? '—' : o.rate + '%') +
+      ' · 成本 ' + o.cost + ' → 现价 ' + o.price + ' · 数量 ' + o.quantity,
+    '换入：' + (n.name || '') + ' ' + (n.code || '') + ' · 质量分 ' + (n.quality == null ? '—' : n.quality) +
+      ' · 收盘 ' + n.price + ' · 数量 ' + n.quantity + ' ≈ ' + Number(n.amount || 0).toLocaleString() + ' 元',
+    '触发：' + (p.trigger || '满仓') + ' · 状态：待确认'
+  ].join('\n');
+}
+async function loadSwap() {
+  try { renderSwap(await getJson('/api/autotrade/swap')); } catch (_) {}
 }
 async function loadAutotrade() {
   try {
     applyAutotrade(await getJson('/api/autotrade/config'));
     $('apiDot').className = 'dot ok';
     $('apiText').textContent = '自动交易接口可用（仅本机）';
+    await loadSwap();
   } catch (e) {
     $('atChip').textContent = '读取失败';
     $('apiDot').className = 'dot warn';
@@ -245,12 +369,43 @@ async function loadAutotrade() {
       esc(e.message) + '。请通过服务自己的地址打开本页，或确认服务是较新版本。</div>';
   }
 }
+async function decideSwap(decision) {
+  const label = decision === 'accept' ? '确认换仓' : '保持不动';
+  if (!confirm(label + '？' + (decision === 'accept'
+      ? '将真实换出弱票并买入新票，不可一键撤销。' : '本次不换，今日不再提示。'))) return;
+  try {
+    const d = await post('/api/autotrade/swap/decision', {decision: decision});
+    const m = $('swapMsg');
+    m.className = 'msg'; m.style.display = 'block';
+    m.textContent = decision === 'accept'
+      ? '换仓已执行：换出 ' + (d.sold && d.sold.code) + '，买入 ' + (d.bought && d.bought.code) + '。'
+      : '已保持不动，本次提案作废。';
+    await loadSwap();
+    if ($('atPreview').textContent && !$('atPreview').textContent.startsWith('点「')) await previewAutotrade();
+  } catch (e) {
+    const m = $('swapMsg');
+    m.className = 'msg err'; m.style.display = 'block';
+    m.textContent = '操作失败：' + e.message;
+  }
+}
 async function saveAutotrade(ev) {
   if (ev) ev.preventDefault();
+  const autoAmount = isAutoAmount();
   const payload = {
     enabled: $('at_enabled').value === 'true',
-    amount_per_stock: Number($('at_amount').value),
-    stop_loss_pct: Number($('at_pct').value)
+    auto_amount: autoAmount,
+    // 自动模式保存联算结果，切回手动时金额快照也是最新值
+    amount_per_stock: autoAmount ? calcUnitAmount() : Number($('at_amount').value),
+    stop_loss_pct: Number($('at_pct').value),
+    peak_trail_min_gain: Number($('at_min_gain').value),
+    max_positions: Number($('at_max_pos').value),
+    max_total_amount: Number($('at_max_amt').value),
+    cooldown_days: Number($('at_cooldown').value),
+    time_stop_days: Number($('at_ts_days').value),
+    time_stop_min_gain: Number($('at_ts_gain').value),
+    swap_enabled: $('at_swap_on').value === 'true',
+    swap_reminder: $('at_swap_remind').value === 'true',
+    swap_max_per_day: Number($('at_swap_max').value)
   };
   try {
     applyAutotrade(await post('/api/autotrade/config', payload));
@@ -258,19 +413,35 @@ async function saveAutotrade(ev) {
   } catch (e) { showMsg('保存失败：' + esc(e.message), 'err'); }
 }
 function fmtPreview(d) {
-  const b = d.buy || {}, s = d.sell || {};
+  const b = d.buy || {}, s = d.sell || {}, cap = b.cap || {};
   const made = (b.made || []).map(x =>
     '  ' + x.name + ' ' + x.code + ' · ' + x.quantity + ' 股 @ ' + x.close +
     ' ≈ ' + Number(x.amount).toLocaleString() + ' 元 · ' + x.group);
   const sold = (s.sold || []).map(x =>
     '  ' + x.name + ' ' + x.code + ' · ' + x.reason + ' · 收益率 ' + x.rate + '%');
-  return [
-    '日期 ' + d.date + ' · 开关 ' + (b.enabled ? '开' : '关') + ' · 止损阈值 ' + s.threshold + '%',
-    '【将建仓】' + (b.made || []).length + ' 只' + (made.length ? '\n' + made.join('\n') : ''),
-    '【将清仓】' + (s.sold || []).length + ' 只' + (sold.length ? '\n' + sold.join('\n') : ''),
-    (b.skipped || []).length ? '【跳过】' + b.skipped.map(x => x.code + '：' + x.reason).join('；') : '',
-    '注：试算不落盘；正式执行由 EOD 或「立即执行」触发。'
-  ].filter(Boolean).join('\n');
+  const sw = d.swap || {};
+  const out = [];
+  out.push('日期 ' + d.date + ' · 开关 ' + (b.enabled ? '开' : '关') +
+    ' · 止损 ' + s.threshold + '% · 回撤门槛 ' + s.min_gain + '%');
+  out.push('· 时间止损：持有 ' + (s.time_stop ? s.time_stop.days : '—') + ' 天收益 < ' +
+    (s.time_stop ? s.time_stop.min_gain : '—') + '%');
+  out.push('· 资金卡口：持仓 ' + (cap.held_count == null ? '—' : cap.held_count) +
+    '/' + (cap.max_positions == null ? '—' : cap.max_positions) + ' 只 · 占用 ' +
+    Number(cap.used_amount || 0).toLocaleString() + '/' + Number(cap.max_total_amount || 0).toLocaleString() + ' 元');
+  out.push('· 单票金额：' + Number(cap.unit_amount || 0).toLocaleString() + ' 元/只（' +
+    (cap.auto_amount ? '自动 = 总金额÷数量' : '手动') + '）');
+  out.push('【将建仓】' + (b.made || []).length + ' 只' + (made.length ? '\n' + made.join('\n') : ''));
+  out.push('【将清仓】' + (s.sold || []).length + ' 只' + (sold.length ? '\n' + sold.join('\n') : ''));
+  if (sw.status === 'pending') {
+    out.push('【换仓提案】换出 ' + ((sw.out || {}).name || '') + ' ' + ((sw.out || {}).code || '') +
+      ' → 换入 ' + ((sw.in || {}).name || '') + ' ' + ((sw.in || {}).code || '') +
+      '（' + (sw.reason || '') + '）');
+  } else if (b.swap_proposal) {
+    out.push('【换仓候选】' + (b.swap_proposal.reason || ''));
+  }
+  if ((b.skipped || []).length) out.push('【跳过】' + b.skipped.map(x => x.code + '：' + x.reason).join('；'));
+  out.push('注：试算不落盘；正式执行由 EOD 或「立即执行」触发。');
+  return out.join('\n');
 }
 async function previewAutotrade() {
   const el = $('atPreview');
@@ -310,6 +481,7 @@ async function runAutotrade() {
         (forced ? '<br><span class="hint">注：总开关当前为关闭，本次为你手动强制执行。</span>' : ''), '');
     }
     await loadAutotrade();
+    await loadSwap();
     // 执行后自动刷新试算区（若有内容），让用户立刻看到持仓变化
     if ($('atPreview').textContent && !$('atPreview').textContent.startsWith('点「')) {
       await previewAutotrade();
@@ -320,9 +492,14 @@ async function runAutotrade() {
   }
 }
 
+$('at_auto_amount').addEventListener('change', syncAmountField);
+$('at_max_amt').addEventListener('input', () => { if (isAutoAmount()) syncAmountField(); });
+$('at_max_pos').addEventListener('input', () => { if (isAutoAmount()) syncAmountField(); });
 $('atForm').addEventListener('submit', saveAutotrade);
 $('btnPreview').addEventListener('click', previewAutotrade);
 $('btnRun').addEventListener('click', runAutotrade);
+$('btnSwapAccept').addEventListener('click', () => decideSwap('accept'));
+$('btnSwapDismiss').addEventListener('click', () => decideSwap('dismiss'));
 
 // 主题与主界面保持一致：先读本地缓存，再用服务端配置校准（只读，不依赖密钥接口）。
 (async function syncTheme() {

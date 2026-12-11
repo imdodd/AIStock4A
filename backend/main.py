@@ -1572,16 +1572,19 @@ def news_daily(date: str | None = None):
 def autotrade_get_config():
     """自动交易参数（非密钥，可回显）；前端设置页回填用。"""
     import autotrade_config
-    return {"code": 0, "data": autotrade_config.load(), "meta": _meta()}
+    data = autotrade_config.load()
+    # 附带当前生效单票金额（自动模式=总金额/数量），供前端实时核对，口径与建仓一致。
+    data["effective_amount"] = autotrade_config.effective_amount_per_stock(data)
+    return {"code": 0, "data": data, "meta": _meta()}
 
 
 @app.post("/api/autotrade/config")
 def autotrade_set_config(payload: dict = Body(...)):
-    """修改自动交易参数：只接受白名单三项（开关/金额/阈值，非密钥）。写入即生效。
+    """修改自动交易参数：只接受白名单字段（非密钥），写入即生效。
 
     不加 config_api._check_local：那是给「写密钥」接口用的本机硬校验，
     request.client.host 只看直连 IP，生产经反向代理访问时会是网关 IP 而误判 403。
-    本接口只写三个数值开关，与持仓/分组等其它写接口一致，访问边界交由外层网关控制。
+    本接口只写业务数值开关，与持仓/分组等其它写接口一致，访问边界交由外层网关控制。
     """
     import autotrade_config
     try:
@@ -1597,10 +1600,13 @@ def autotrade_preview(date: str | None = None):
     import autotrade
     if date:
         safe_slug(date, "日期")
+    day = date or autotrade.market_date()
     return {"code": 0,
-            "data": {"date": date or autotrade.market_date(),
-                     "buy": autotrade.buy_a_grade(date, dry_run=True),
-                     "sell": autotrade.check_and_sell(date, dry_run=True)},
+            "data": {"date": day,
+                     "buy": autotrade.buy_a_grade(day, dry_run=True),
+                     "sell": autotrade.check_and_sell(day, dry_run=True),
+                     "swap": autotrade.load_swap(),
+                     "swap_expire": autotrade.expire_swap(day, dry_run=True)},
             "meta": _meta()}
 
 
@@ -1619,15 +1625,38 @@ def autotrade_run(date: str | None = None, buy_only: int = 0, sell_only: int = 0
     day = date or autotrade.market_date()
     out: dict = {"date": day}
     try:
+        out["swap_expire"] = autotrade.expire_swap(day, dry_run=False)
         if not sell_only:
             out["buy"] = autotrade.buy_a_grade(day, dry_run=False)
         if not buy_only:
             out["sell"] = autotrade.check_and_sell(day, dry_run=False)
+        out["swap"] = autotrade.load_swap()
         out["ok"] = True
     except Exception as e:                       # noqa: BLE001
         out["ok"] = False
         out["error"] = f"{type(e).__name__}: {str(e)[:300]}"
     return {"code": 0, "data": out, "meta": _meta()}
+
+
+@app.get("/api/autotrade/swap")
+def autotrade_get_swap():
+    """读取当前换仓提案（供页面提示用户确认）。"""
+    import autotrade
+    return {"code": 0, "data": autotrade.load_swap(), "meta": _meta()}
+
+
+@app.post("/api/autotrade/swap/decision")
+def autotrade_swap_decision(decision: str = "accept", date: str | None = None):
+    """用户确认换仓：decision=accept 执行 / dismiss 保持不动（当日锁定）。"""
+    import autotrade
+    if decision not in ("accept", "dismiss"):
+        raise HTTPException(400, "decision 只能是 accept 或 dismiss")
+    if date:
+        safe_slug(date, "日期")
+    return {"code": 0,
+            "data": autotrade.apply_swap(date or autotrade.market_date(),
+                                         decision=decision, dry_run=False),
+            "meta": _meta()}
 
 
 # ---------------------------------------------------------------- 市场小作文早报

@@ -52,6 +52,8 @@ def main() -> dict:
         print(json.dumps(out, ensure_ascii=False))
         return out
 
+    # 先处理跨日未确认的换仓提案（默认执行），再跑当天建仓/退出
+    out["swap_expire"] = autotrade.expire_swap(out["date"], dry_run=args.dry_run)
     if not args.sell_only:
         out["buy"] = autotrade.buy_a_grade(out["date"], dry_run=args.dry_run)
     if not args.buy_only:
