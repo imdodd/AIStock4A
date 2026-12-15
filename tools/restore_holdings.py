@@ -116,7 +116,7 @@ def main() -> int:
 
     print(f"清单来源: {src}  共 {len(rows)} 只")
     for r in rows:
-        print("  {code:<10} {name:<10} cost={cost} qty={qty} group={group} buy={added_at}".format(**r))
+        print("  {code:<10} {name:<10} cost={cost} qty={quantity} group={group} buy={added_at}".format(**r))
     if missing:
         print(f"\n⚠ {len(missing)} 只在台账里缺成本/数量，恢复后需手工补：{','.join(missing)}")
     if not args.apply:
