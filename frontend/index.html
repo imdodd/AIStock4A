@@ -2797,7 +2797,14 @@
     for (const base of API_CANDIDATES) {
       let r;
       try {
-        r = await fetch(base + path, { cache: 'no-store' });
+        // 多用户：读接口也带 token，后端按 owner 返回该用户的数据。
+        // 未登录时不带头 → 后端落 default，行情等公开数据照常用。
+        const headers = {};
+        if (window.AStockAuth) Object.assign(headers, AStockAuth.authHeaders());
+        r = await fetch(base + path, {
+          cache: 'no-store',
+          headers: Object.keys(headers).length ? headers : undefined,
+        });
       } catch (e) {
         netErr = e;                      // 网络层失败 → 换下一个候选地址
         continue;
@@ -7829,6 +7836,35 @@
       await renderHoldingsTab(true);
     } catch (e) { /* 静默 */ }
   }
+
+  // 登录/注册成功后：按新 owner 重新拉取所有「私有」数据（持仓/盈亏/自选/提醒），
+  // 行情类公开数据不变。此前读接口不带 token，登录后 S 里一直是 default 的旧数据，
+  // 导致换个账号看到的还是 admin 的持仓。这里统一重拉并重渲染当前页。
+  async function reloadOwnerData() {
+    try {
+      const [watch, holdings, alerts, pnlStats] = await Promise.all([
+        api('/api/watchlist'), api('/api/holdings'), api('/api/alerts'),
+        api('/api/holdings/pnl/stats').catch(() => null),
+      ]);
+      Object.assign(S, {
+        watch: watch || [], holdings: holdings || [], alerts: alerts || [],
+        pnlHistory: (pnlStats && pnlStats.daily) || [],
+        realizedEntries: (pnlStats && pnlStats.realized_entries) || [],
+        pnlRealized: (pnlStats && pnlStats.realized_total) || 0,
+        groupData: {
+          names: [...new Set((holdings || []).map(groupName))],
+          realized: (pnlStats && pnlStats.realized_entries) || [],
+          history: (pnlStats && pnlStats.group_history) || { daily: {}, monthly: {} },
+        },
+      });
+      refreshHeldSet();
+      // 重绘当前可见页：持仓页用最新数据，自选/大盘同步刷新，避免残留旧 owner 内容。
+      if (current === 'holdings') await renderHoldingsTab(true);
+      else if (current === 'market') renderMarket();
+      if (typeof renderWatchTable === 'function') renderWatchTable();
+    } catch (e) { /* 静默：刷新失败不破坏当前页面 */ }
+  }
+  window.addEventListener('astock-auth-changed', () => { reloadOwnerData(); });
 
   async function loadTracking(code) {
     try {

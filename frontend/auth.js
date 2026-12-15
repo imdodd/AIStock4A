@@ -158,6 +158,8 @@
         btn.disabled = false; btn.textContent = label;
         msg('登录成功', false);
         close();
+        // 通知宿主页面：登录态变化，需要按新 owner 重新拉取持仓/盈亏/自选等私有数据。
+        try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
         var fn = _pending; _pending = null;
         if (fn) setTimeout(fn, 0);
       })
