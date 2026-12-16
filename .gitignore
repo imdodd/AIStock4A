@@ -63,3 +63,11 @@ _cpw/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ---- 桌面版打包产物（exe 体积大、seed/payload 由 build 脚本生成，均不入库）----
+dist/
+build/
+packaging/seed/
+packaging/seed_payload.py
+packaging/*.spec
+.desktop-data/

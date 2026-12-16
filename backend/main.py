@@ -50,7 +50,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SNAP = os.path.join(DATA_DIR, "snapshot")
 CHARTS = os.path.join(SNAP, "charts")
 MEMBERS = os.path.join(SNAP, "members")
-FRONTEND = os.path.abspath(os.path.join(HERE, "..", "frontend"))
+# 桌面版打包后模块在 PYZ 内、__file__ 链不指向真实目录，允许用环境变量显式指定
+# 前端目录（由 packaging/desktop_main.py 在启动时写入 exe 旁的 frontend/）。
+# 未设置时行为完全不变，源码模式零影响。
+FRONTEND = os.environ.get("ASTOCK_FRONTEND_DIR", "").strip() or \
+    os.path.abspath(os.path.join(HERE, "..", "frontend"))
 
 # 进程启动时刻。用来和磁盘上 .py 的 mtime 对比，判断「改了代码但没重启」。
 # 只算后端 .py：前端 index.html 每次请求都从磁盘读，改完刷页面就生效，不必重启。
