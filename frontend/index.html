@@ -244,6 +244,26 @@
   .tabs button.active{color:#fff;background:linear-gradient(135deg,#2b5cff,#4d8dff);border-color:transparent;box-shadow:0 2px 10px rgba(77,141,255,.35)}
   .clock{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;line-height:1.4}
   .clock b{color:var(--clockb)}
+  /* ---- 顶栏用户入口：未登录显示登录，已登录显示用户名并可退出 ---- */
+  .user-wrap{position:relative;display:flex;align-items:center;flex:0 0 auto}
+  .user-btn{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--muted);
+    padding:6px 12px;font-size:12px;cursor:pointer;transition:border-color .16s,color .16s,background .16s}
+  .user-btn:hover,.user-btn.open{color:var(--text);border-color:rgba(77,141,255,.65);background:rgba(77,141,255,.12)}
+  .user-btn.logged{color:var(--text)}
+  .user-menu{position:absolute;top:calc(100% + 9px);right:0;min-width:170px;background:var(--cfgmenu);
+    border:1px solid var(--cfgline);border-radius:10px;z-index:60;padding:7px;
+    box-shadow:0 18px 46px rgba(0,0,0,.55)}
+  .user-menu[hidden]{display:none}
+  .user-menu .um-head{padding:5px 8px 8px;font-size:10px;color:var(--muted);
+    border-bottom:1px solid var(--line);margin-bottom:5px;word-break:break-all}
+  .user-menu .um-head b{display:block;color:var(--text);font-size:12px;margin-top:3px}
+  .user-menu .um-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 8px;border:0;
+    border-radius:7px;background:transparent;color:var(--text);font-size:12px;cursor:pointer;text-align:left}
+  .user-menu .um-item:hover{background:rgba(77,141,255,.14)}
+  .user-menu .um-item.danger:hover{background:rgba(231,76,60,.14);color:var(--up,#e74c3c)}
+  .user-menu .um-ico{width:26px;height:26px;flex:0 0 auto;border-radius:7px;display:flex;align-items:center;
+    justify-content:center;font-size:13px;border:1px solid var(--line);background:var(--panel2)}
   /* ---- 顶栏右上角配置入口：密钥 / 调度 / 监控统一从这里进 ---- */
   .cfg-wrap{position:relative;display:flex;align-items:center;margin-left:10px;flex:0 0 auto}
   .cfg-btn{width:32px;height:32px;display:flex;align-items:center;justify-content:center;
@@ -1956,6 +1976,103 @@
   .news-bar a.mini-btn{text-decoration:none;display:inline-flex;align-items:center}
   @media (max-width:1200px){.rumor-kpis{grid-template-columns:repeat(2,1fr)}
     .rumor-top3,.rumor-cols{grid-template-columns:1fr}}
+
+  /* ============================================================
+     移动端适配（手机 <768px / 平板 768-1024px）
+     说明：原有断点最小到 1100px，这里补齐手机与平板段。
+     所有规则都放在最后，利用 CSS 层叠覆盖桌面值，不改任何现有逻辑。
+     ============================================================ */
+  @media (max-width:1024px){
+    main{padding:14px 14px 22px}
+    .footer{padding:0 14px 12px}
+    .topbar{gap:12px;padding:10px 14px}
+    .clock{display:none}
+  }
+
+  @media (max-width:767px){
+    /* 顶栏：品牌缩小、tabs 横向滚动不换行、搜索收起为图标位 */
+    html{-webkit-text-size-adjust:100%}
+    body{font-size:13px}
+    .topbar{gap:8px;padding:8px 10px;flex-wrap:wrap;position:sticky}
+    .brand{font-size:13px}
+    .brand .tag{display:none}
+    .tabs{order:3;flex:1 0 100%;width:100%;gap:4px;overflow-x:auto;overflow-y:hidden;
+      -webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:3px;margin-top:2px}
+    .tabs::-webkit-scrollbar{display:none}
+    .tabs button{flex:0 0 auto;padding:7px 13px;font-size:13px;white-space:nowrap;min-height:38px}
+    .gsearch{margin-left:auto;flex:0 1 44%;min-width:0}
+    .gsearch input{min-width:0;width:100%;font-size:12px;padding:7px 8px}
+    .gsearch kbd{display:none}
+    .cfg-wrap{margin-left:0}
+    .cfg-btn{width:30px;height:30px}
+    .cfg-menu{width:min(300px,calc(100vw - 24px));right:-4px}
+
+    /* 主内容：单列、留白收紧 */
+    main{padding:10px 10px 20px}
+    .footer{padding:0 10px 12px;font-size:10px}
+    [class$="-grid"]{grid-template-columns:1fr !important}
+    .grid-4,.grid-3,.grid-2,.two-col,.two-col.wide-right,.info-grid,.sentiment,
+    .transitions,.alerts,.pnl-cards,.news-stats,.rumor-kpis,.rumor-top3,.rumor-cols,
+    .flow-grid,.news-layout,.etf-grid,.sfd-grid,.sfd-hero,.cal-grid{grid-template-columns:1fr !important}
+    .panel,.card{padding:11px 12px;border-radius:10px}
+
+    /* 表格 → 双列网格卡片（JS 注入 data-label；每格 = 小标题 + 值，两列并排，高度约减半） */
+    .mob-card{display:block;width:100%}
+    .mob-card thead{display:none}
+    .mob-card tbody{display:block}
+    .mob-card tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:7px 10px;position:static;background:var(--panel2);border:1px solid var(--line);
+      border-radius:9px;margin:0 0 10px;padding:9px 11px}
+    /* 首列（一般是个股名称/代码）占满整行当卡头 */
+    .mob-card tbody td:first-child{grid-column:1/-1;padding-bottom:6px;border-bottom:1px solid var(--tdline)}
+    .mob-card tbody td{display:block;position:static;min-width:0;white-space:normal !important;
+      text-align:left;padding:0;border-bottom:0;word-break:break-word}
+    .mob-card tbody td::before{content:attr(data-label);display:block;margin-bottom:2px;
+      color:var(--muted);font-size:10px;font-weight:500;line-height:1.3}
+    .mob-card tbody td>*{max-width:100%}
+    .mob-card tbody tr:hover{background:var(--panel2)}
+    .mob-card tbody tr.selected{box-shadow:inset 3px 0 0 var(--accent)}
+    /* 少数复杂表（合并表头/矩阵）不改结构，改为横向滚动 */
+    table.mob-scroll-table{display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      border:1px solid var(--line);border-radius:9px}
+    table.mob-scroll-table thead th{position:static}
+
+    /* 修复股票列表不显示：桌面端把 .two-col.focus-layout 锁成一屏高 + panel overflow:hidden，
+       手机单列堆叠后两栏平分这一屏高度，#tab-focus/#tab-moves 的 .table-wrap 又被
+       min-height:0 + flex 挤扁，表格就被压成 0 高并被裁掉。手机端解除锁高与裁切，
+       让面板和表格按内容自然撑开（关注/异动/擒龙等用 focus-layout 的页面一并修复）。 */
+    .two-col.focus-layout{height:auto !important;min-height:0 !important}
+    .two-col.focus-layout > .panel{overflow:visible !important}
+    .focus-layout > .panel{display:block !important;min-height:0}
+    .focus-layout .table-wrap,
+    #tab-focus .table-wrap,#tab-moves .table-wrap,
+    #dgViewTomorrow .table-wrap,#dgViewList .table-wrap,
+    #dgViewMatrix .dg-mx-scroll{
+      min-height:0 !important;max-height:none !important;
+      overflow:visible !important;flex:0 0 auto !important}
+    #dgMatrix.dg-matrix-wrap{overflow:visible !important}
+
+    /* 悬浮 AI 球与面板：缩小并贴边，面板几乎占满宽度 */
+    #aiFab{right:12px;bottom:14px;width:44px;height:44px}
+    .ai-float-panel{right:10px;left:10px;bottom:64px;width:auto;max-height:62vh}
+
+    /* 弹窗：限宽、贴顶留边距、按钮加大 */
+    .modal-mask{padding:12px 10px}
+    .modal{width:100%;max-width:100%;padding:16px;border-radius:10px;max-height:calc(100vh - 24px)}
+    .modal .acts button{min-height:40px;flex:1}
+    .toast{bottom:16px;left:50%;max-width:calc(100vw - 24px);text-align:center;font-size:12px}
+
+    /* 图表容器高度收敛，避免手机端过高 */
+    .chartwrap,.chart-box{height:260px !important;min-height:260px !important}
+    .chartwrap.is-fs{height:100vh !important}
+
+    /* 触控：所有可点元素最小高度，去掉 hover 依赖改 active */
+    button,.tabs button,.mini-btn,.chip,.cfg-item{min-height:38px}
+    a{ -webkit-tap-highlight-color:transparent }
+    .tabs button:active,.mini-btn:active{opacity:.75}
+    /* 小屏下把一些说明性宽表格里的超长文本不限宽 */
+    .nowrap-mobile{white-space:normal !important}
+  }
 </style>
 </head>
 <body>
@@ -1979,6 +2096,14 @@
     <div class="gs-panel" id="gsPanel" hidden></div>
   </div>
   <div class="clock" id="clock">加载中…</div>
+  <div class="user-wrap" id="userWrap">
+    <button class="user-btn" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false">登录 / 注册</button>
+    <div class="user-menu" id="userMenu" hidden>
+      <div class="um-head">当前账号<b id="umName">—</b></div>
+      <button class="um-item" id="umLogin" type="button"><span class="um-ico">⇥</span><span>切换账号 / 登录</span></button>
+      <button class="um-item danger" id="umLogout" type="button"><span class="um-ico">⏻</span><span>退出登录</span></button>
+    </div>
+  </div>
   <div class="cfg-wrap" id="cfgWrap">
     <button class="cfg-btn" id="cfgBtn" type="button" title="配置与运维" aria-label="配置与运维" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -7864,7 +7989,55 @@
       if (typeof renderWatchTable === 'function') renderWatchTable();
     } catch (e) { /* 静默：刷新失败不破坏当前页面 */ }
   }
-  window.addEventListener('astock-auth-changed', () => { reloadOwnerData(); });
+  window.addEventListener('astock-auth-changed', () => { renderUserEntry(); reloadOwnerData(); });
+
+  // ---- 顶栏用户入口：未登录点开登录框，已登录可切换账号/退出 ----
+  function renderUserEntry() {
+    const btn = $('#userBtn'), menu = $('#userMenu');
+    if (!btn || !menu) return;
+    const logged = window.AStockAuth && AStockAuth.isLogin();
+    const u = (window.AStockAuth && AStockAuth.user()) || {};
+    btn.textContent = logged ? (u.display_name || u.username || '已登录') : '登录 / 注册';
+    btn.classList.toggle('logged', !!logged);
+  }
+  function closeUserMenu() {
+    const menu = $('#userMenu'), btn = $('#userBtn');
+    if (menu) menu.hidden = true;
+    if (btn) { btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); }
+  }
+  (function initUserEntry() {
+    const btn = $('#userBtn'), menu = $('#userMenu');
+    if (!btn || !menu) return;
+    renderUserEntry();
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const logged = window.AStockAuth && AStockAuth.isLogin();
+      if (!logged) { window.AStockAuth.show('login'); return; }
+      const open = menu.hidden;
+      menu.hidden = !open;
+      btn.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      const u = window.AStockAuth.user() || {};
+      const nm = $('#umName'); if (nm) nm.textContent = u.display_name || u.username || '—';
+    });
+    const umLogin = $('#umLogin');
+    if (umLogin) umLogin.addEventListener('click', () => {
+      closeUserMenu(); window.AStockAuth.show('login');
+    });
+    const umLogout = $('#umLogout');
+    if (umLogout) umLogout.addEventListener('click', () => {
+      closeUserMenu();
+      window.AStockAuth.clear();
+      renderUserEntry();
+      try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (_) {}
+      toast('已退出登录，私有数据已清除');
+    });
+    // 点页面别处 / Esc 收起菜单
+    document.addEventListener('click', (e) => {
+      if (!menu.hidden && !$('#userWrap').contains(e.target)) closeUserMenu();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUserMenu(); });
+  })();
 
   async function loadTracking(code) {
     try {
@@ -12167,6 +12340,110 @@
       $('#clock').textContent = '无数据';
     }
   })();
+})();
+
+/* ============================================================
+   移动端表格适配脚本：给普通二维表注入 data-label 并标记 .mob-card，
+   复杂表（合并表头/矩阵/嵌套表格）降级为横向滚动 .mob-scroll-table。
+   只在窄屏(<768px)生效；窗口变化、DOM 动态渲染后自动重扫。
+   ============================================================ */
+(function(){
+  var MOB_MQ = window.matchMedia('(max-width:767px)');
+  var mrlTimer = null;
+
+  // 判断是否为可卡片化的"普通二维表"：单行表头、无 colspan/rowspan、
+  // 每行列数一致且不超过表头列数、表头是 th、没有嵌套 table。
+  function isSimpleTable(tbl){
+    if (tbl.querySelector('table')) return false;              // 嵌套表格，跳过
+    var thead = tbl.querySelector(':scope > thead');
+    if (!thead) return false;
+    var headRows = thead.querySelectorAll(':scope > tr');
+    if (headRows.length !== 1) return false;
+    var ths = headRows[0].querySelectorAll(':scope > th, :scope > td');
+    if (ths.length < 2) return false;
+    // 任何合并单元格都视为复杂表
+    var allCells = tbl.querySelectorAll('th,td');
+    for (var i=0;i<allCells.length;i++){
+      if ((allCells[i].colSpan||1)>1 || (allCells[i].rowSpan||1)>1) return false;
+    }
+    var bodyRows = tbl.querySelectorAll(':scope > tbody > tr');
+    if (!bodyRows.length) return false;
+    var ncol = ths.length;
+    for (var r=0;r<bodyRows.length;r++){
+      var tds = bodyRows[r].querySelectorAll(':scope > td, :scope > th');
+      if (tds.length===0 || tds.length>ncol) return false;
+    }
+    return true;
+  }
+
+  function cardify(tbl){
+    var thead = tbl.querySelector(':scope > thead');
+    var ths = thead.querySelectorAll(':scope > tr:first-child > th, :scope > tr:first-child > td');
+    var labels = [];
+    for (var i=0;i<ths.length;i++){
+      labels.push((ths[i].textContent||'').replace(/\s+/g,' ').trim());
+    }
+    var bodyRows = tbl.querySelectorAll(':scope > tbody > tr');
+    for (var r=0;r<bodyRows.length;r++){
+      var tds = bodyRows[r].querySelectorAll(':scope > td, :scope > th');
+      for (var c=0;c<tds.length;c++){
+        tds[c].setAttribute('data-label', labels[c] || '');
+      }
+    }
+    tbl.classList.add('mob-card');
+  }
+
+  function processTable(tbl){
+    if (!MOB_MQ.matches) return;
+    if (tbl.dataset.mobDone === '1') return;
+    // 已处理的表格在桌面端会被清理标记，这里重新处理
+    if (isSimpleTable(tbl)) cardify(tbl);
+    else tbl.classList.add('mob-scroll-table');
+    tbl.dataset.mobDone = '1';
+  }
+
+  function scan(){
+    if (!MOB_MQ.matches) return;
+    var tables = document.querySelectorAll('table');
+    for (var i=0;i<tables.length;i++) processTable(tables[i]);
+  }
+
+  // 桌面端还原，避免 resize 回宽屏时卡片样式残留
+  function reset(){
+    var tables = document.querySelectorAll('table.mob-card, table.mob-scroll-table');
+    for (var i=0;i<tables.length;i++){
+      tables[i].classList.remove('mob-card','mob-scroll-table');
+      var cells = tables[i].querySelectorAll('[data-label]');
+      for (var j=0;j<cells.length;j++) cells[j].removeAttribute('data-label');
+      tables[i].dataset.mobDone = '';
+    }
+  }
+
+  function onModeChange(e){
+    if (e && e.matches === false){ reset(); return; }
+    reset(); scan();
+  }
+
+  if (MOB_MQ.addEventListener) MOB_MQ.addEventListener('change', onModeChange);
+  else if (MOB_MQ.addListener) MOB_MQ.addListener(onModeChange);
+
+  // DOM 动态渲染后重扫（节流），跳过因注入 data-label 触发的属性变化
+  try {
+    var mo = new MutationObserver(function(muts){
+      var need = false;
+      for (var i=0;i<muts.length;i++){
+        if (muts[i].type === 'childList' && muts[i].addedNodes.length){ need = true; break; }
+      }
+      if (!need || !MOB_MQ.matches) return;
+      clearTimeout(mrlTimer);
+      mrlTimer = setTimeout(scan, 120);
+    });
+    mo.observe(document.body, {childList:true, subtree:true});
+  } catch(e){}
+
+  window.addEventListener('load', function(){ setTimeout(scan, 50); });
+  if (document.readyState === 'complete') scan();
+  else document.addEventListener('DOMContentLoaded', function(){ setTimeout(scan, 50); });
 })();
 </script>
 </body>

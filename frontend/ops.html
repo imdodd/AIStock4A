@@ -86,6 +86,37 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   border-top:1px solid var(--line);padding-top:11px}
 code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
 a{color:var(--blue);text-decoration:none}
+
+  /* MOBILE-ADAPT-START 移动端适配（手机<768px / 平板768-1024px） */
+  @media (max-width:1024px){
+    .wrap{padding:12px !important}
+  }
+  @media (max-width:767px){
+    html{-webkit-text-size-adjust:100%}
+    body{font-size:13px}
+    .wrap{padding:10px !important;width:100% !important}
+    header,h1,h2{font-size:15px}
+    /* 普通二维表 → 卡片 */
+    .mob-card{display:block;width:100%}
+    .mob-card thead{display:none}
+    .mob-card tbody{display:block}
+    .mob-card tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:7px 10px;position:static;background:var(--card2,#1a2230);
+      border:1px solid var(--line,#232c3b);border-radius:9px;margin:0 0 10px;padding:9px 11px}
+    .mob-card tbody td:first-child{grid-column:1/-1;padding-bottom:6px;border-bottom:1px solid var(--line,#232c3b)}
+    .mob-card tbody td{display:block;position:static;min-width:0;white-space:normal !important;
+      text-align:left;padding:0;border-bottom:0;word-break:break-word}
+    .mob-card tbody td::before{content:attr(data-label);display:block;margin-bottom:2px;
+      color:var(--sub,#8a93a6);font-size:10px;font-weight:500;line-height:1.3}
+    /* 复杂表 → 横滑 */
+    table.mob-scroll-table{display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      border:1px solid var(--line,#232c3b);border-radius:9px}
+    table.mob-scroll-table thead th{position:static}
+    button,.btn,input,select{min-height:38px}
+    .preview{font-size:10.5px}
+  }
+  /* MOBILE-ADAPT-END */
+
 </style>
 </head>
 <body>
@@ -338,5 +369,68 @@ setInterval(() => {
 $('instBadge').textContent = '实例 ' + location.host;
 load(false);
 </script>
+
+/* MOBILE-TABLE-SCRIPT-START 移动端表格卡片化（复用自主页面脚本） */
+(function(){
+  var MOB_MQ = window.matchMedia('(max-width:767px)'), t=null;
+  function isSimple(tbl){
+    if (tbl.querySelector('table')) return false;
+    var th=tbl.querySelector(':scope > thead'); if(!th) return false;
+    var hrs=th.querySelectorAll(':scope > tr'); if(hrs.length!==1) return false;
+    var cells=hrs[0].querySelectorAll(':scope > th, :scope > td'); if(cells.length<2) return false;
+    var all=tbl.querySelectorAll('th,td');
+    for(var i=0;i<all.length;i++){ if((all[i].colSpan||1)>1||(all[i].rowSpan||1)>1) return false; }
+    var rows=tbl.querySelectorAll(':scope > tbody > tr'); if(!rows.length) return false;
+    for(var r=0;r<rows.length;r++){
+      var tds=rows[r].querySelectorAll(':scope > td, :scope > th');
+      if(tds.length===0||tds.length>cells.length) return false;
+    }
+    return true;
+  }
+  function cardify(tbl){
+    var th=tbl.querySelector(':scope > thead');
+    var hc=th.querySelectorAll(':scope > tr:first-child > th, :scope > tr:first-child > td');
+    var labels=[]; for(var i=0;i<hc.length;i++) labels.push((hc[i].textContent||'').replace(/\s+/g,' ').trim());
+    var rows=tbl.querySelectorAll(':scope > tbody > tr');
+    for(var r=0;r<rows.length;r++){
+      var tds=rows[r].querySelectorAll(':scope > td, :scope > th');
+      for(var c=0;c<tds.length;c++) tds[c].setAttribute('data-label',labels[c]||'');
+    }
+    tbl.classList.add('mob-card');
+  }
+  function scan(){
+    if(!MOB_MQ.matches) return;
+    var ts=document.querySelectorAll('table');
+    for(var i=0;i<ts.length;i++){
+      if(ts[i].dataset.mobDone==='1') continue;
+      if(isSimple(ts[i])) cardify(ts[i]); else ts[i].classList.add('mob-scroll-table');
+      ts[i].dataset.mobDone='1';
+    }
+  }
+  function reset(){
+    var ts=document.querySelectorAll('table.mob-card, table.mob-scroll-table');
+    for(var i=0;i<ts.length;i++){
+      ts[i].classList.remove('mob-card','mob-scroll-table');
+      var cs=ts[i].querySelectorAll('[data-label]');
+      for(var j=0;j<cs.length;j++) cs[j].removeAttribute('data-label');
+      ts[i].dataset.mobDone='';
+    }
+  }
+  function onChg(e){ if(e&&e.matches===false){reset();return;} reset();scan(); }
+  if(MOB_MQ.addEventListener) MOB_MQ.addEventListener('change',onChg);
+  else if(MOB_MQ.addListener) MOB_MQ.addListener(onChg);
+  try{
+    var mo=new MutationObserver(function(ms){
+      var need=false; for(var i=0;i<ms.length;i++){ if(ms[i].type==='childList'&&ms[i].addedNodes.length){need=true;break;} }
+      if(!need||!MOB_MQ.matches) return; clearTimeout(t); t=setTimeout(scan,120);
+    });
+    mo.observe(document.body,{childList:true,subtree:true});
+  }catch(e){}
+  window.addEventListener('load',function(){setTimeout(scan,50);});
+  if(document.readyState==='complete') scan();
+  else document.addEventListener('DOMContentLoaded',function(){setTimeout(scan,50);});
+})();
+/* MOBILE-TABLE-SCRIPT-END */
+
 </body>
 </html>
