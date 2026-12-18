@@ -182,8 +182,16 @@ def summarize(rows: list[dict], as_of: str | None = None) -> dict:
 
     day, total = _sum("day_pnl"), _sum("total_pnl")
     mv, cv = _sum("market_value"), _sum("cost_value")
-    realized = round(sum(r["realized_pnl"] for r in load_realized()
+    realized_rows = load_realized()
+    realized = round(sum(r["realized_pnl"] for r in realized_rows
                          if r.get("realized_pnl") is not None), 2)
+    # 当日卖出的股票已不在持仓里，其当日涨跌只进了 realized 台账。
+    # 把 date==as_of 那批卖出的 day_pnl=(卖价-昨收)*股数 加回今日盈亏，
+    # 口径与"昨日累计 + 今日盈亏 = 今日累计"一致。老记录没有 day_pnl 则跳过。
+    sold_day = round(sum(r["day_pnl"] for r in realized_rows
+                         if r.get("date") == as_of
+                         and isinstance(r.get("day_pnl"), (int, float))), 2) if as_of else 0.0
+    day = round(day + sold_day, 2)
     prev_mv = mv - day
     chgs = [_num(r.get("chg")) for r in rows]
     chgs = [c for c in chgs if c is not None]
@@ -194,7 +202,8 @@ def summarize(rows: list[dict], as_of: str | None = None) -> dict:
         "as_of": as_of,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "groups": group_summary(items, load_realized(), as_of=as_of)["groups"],
-        "day_pnl": day,
+        "day_pnl": day,              # = 当前持仓当日盈亏 + 当日卖出股票的当日盈亏
+        "sold_day_pnl": sold_day,    # 其中：当日卖出股票贡献的 (卖价-昨收)*股数
         "total_pnl": total,          # = 持仓盈亏（未实现），字段名保留兼容旧前端
         "realized_pnl": realized,    # 已清仓已实现盈亏合计
         "all_total": round(total + realized, 2),   # 累计盈亏 = 持仓 + 已实现
@@ -377,6 +386,8 @@ def realized_summary() -> dict:
             "cost": c,                               # 买入价格（均价）
             "quantity": q,                           # 买入数量 = 卖出数量
             "realized_pnl": amt,
+            "prev_close": r.get("prev_close"),       # 昨收价（用于当日盈亏）
+            "day_pnl": r.get("day_pnl"),             # (卖价-昨收)*股数，计入卖出当天今日盈亏
             # 收益率按买卖价算，与股数无关；成本缺失时不编造
             "ret_pct": round((p / c - 1) * 100, 2) if (p is not None and c) else None,
             "cost_amount": round(c * q, 2) if (c is not None and q is not None) else None,
@@ -519,16 +530,26 @@ def save_note(key: str, note: str | None) -> dict | None:
 
 def record_realized(code: str, name: str | None, price, cost, quantity,
                     date: str | None = None, buy_date: str | None = None,
-                    group: str | None = None) -> dict | None:
+                    group: str | None = None, chg=None, prev_close=None) -> dict | None:
     """删除持仓时把 (现价 − 成本) × 数量 结转为已实现盈亏。
 
     数量 / 成本 / 现价缺任何一项就只记审计条目（realized_pnl=None），
     不影响累计盈亏金额 —— 算不出来就不装作有。
     buy_date 取持仓的 added_at，用来算持有天数与买入日期；老记录没有这个字段时为 None。
+
+    day_pnl = (卖出价 − 昨收) × 数量，是卖出当天应计入「今日盈亏」的部分。
+    卖出后该股不再持仓，若只把盈亏进 realized 台账，当日 day_pnl 会漏掉这一段；
+    记录时一并落库，summarize/前端再把当日卖出的 day_pnl 加回今日盈亏。
+    昨收优先用显式 prev_close，其次用 chg 反推（price/(1+chg/100)）。
     """
     p, c, q = _num(price), _num(cost), _num(quantity)
     amount = (p - c) * q if (p is not None and c is not None
                              and q is not None and q > 0) else None
+    pc = _num(prev_close)
+    if pc is None:
+        pc = prev_close_of(p, _num(chg))
+    day_pnl = round((p - pc) * q, 2) if (p is not None and pc is not None
+                                         and q is not None and q > 0) else None
     entry = {
         "date": date or datetime.now().strftime("%Y-%m-%d"),
         "code": code,
@@ -537,6 +558,8 @@ def record_realized(code: str, name: str | None, price, cost, quantity,
         "price": p,
         "cost": c,
         "quantity": q,
+        "prev_close": round(pc, 4) if pc is not None else None,
+        "day_pnl": day_pnl,
         "buy_date": (str(buy_date)[:10] if buy_date else None),
         "group": group_of({"group": group}),   # 清仓时定格分组，历史统计不随日后改组漂移
         "recorded_at": datetime.now().isoformat(timespec="seconds"),

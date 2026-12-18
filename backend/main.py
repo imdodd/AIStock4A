@@ -532,7 +532,8 @@ def holdings_delete(code: str):
     as_of = (_load("market.json") or {}).get("date")
     realized = pnl.record_realized(norm, row.get("name"), row.get("price"),
                                    row.get("cost"), row.get("quantity"), date=as_of,
-                                   buy_date=row.get("added_at"), group=row.get("group"))
+                                   buy_date=row.get("added_at"), group=row.get("group"),
+                                   chg=row.get("chg"))
     # 删掉持仓 = 不再跟踪这只股票：方案停用 + 专属 job 撤掉。
     # 历史期次和简报保留，随时能查，只是不再往里追加新的一期。
     tracked = bool(tracking.load(norm))

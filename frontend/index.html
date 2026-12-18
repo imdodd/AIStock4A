@@ -7291,16 +7291,36 @@
     if (!box) return;
     const rows = S.holdings || [];
     if (!rows.length) { box.innerHTML = ''; return; }
+    // 今日盈亏需纳入当日卖出股票的当日涨跌，依赖清仓台账(带 day_pnl)；
+    // 默认视图不会主动加载台账，这里按需拉一次，回来后重绘盈亏卡片。
+    if (!S.realizedData) {
+      if (!S._realizedLoading) {
+        S._realizedLoading = true;
+        Promise.resolve()
+          .then(() => api('/api/holdings/realized'))
+          .then(d => { S.realizedData = d || {}; })
+          .catch(() => { S.realizedData = localRealized() || {}; })
+          .finally(() => { S._realizedLoading = false; renderPnlSummary(); });
+      }
+      return;
+    }
     const s = calcPnlSummary(rows);
     const realized = PNL_N(S.pnlRealized) || 0;
     const allTotal = (PNL_N(s.total) || 0) + realized;
     const date = (S.market && S.market.date) || '—';
+    // 当日卖出的股票已不在持仓，其当日涨跌只进了已实现台账；
+    // 按 (卖价-昨收)*股数 加回今日盈亏，口径与"昨日累计+今日盈亏=今日累计"一致。
+    const soldDay = (S.realizedData && Array.isArray(S.realizedData.entries)
+      ? S.realizedData.entries.reduce((a, e) =>
+          a + (String(e.date || '') === String(date) ? (PNL_N(e.day_pnl) || 0) : 0), 0)
+      : 0);
+    const dayAll = (PNL_N(s.day) || 0) + soldDay;
     box.innerHTML = `
       <div class="pnl-cards">
         <div class="pnl-card">
           <div class="lb"><span>今日盈亏总额</span><span>数据日 ${date}</span></div>
-          <div class="val ${PNL_CLS(s.day)}">${PNL_MONEY(s.day)}</div>
-          <div class="sub">${PNL_PCT(s.dayPct)} · 昨市值 ¥${(s.mv - s.day).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</div>
+          <div class="val ${PNL_CLS(dayAll)}">${PNL_MONEY(dayAll)}</div>
+          <div class="sub">${PNL_PCT(s.dayPct)} · 含当日卖出 ${PNL_MONEY(soldDay)} · 昨市值 ¥${(s.mv - s.day).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</div>
         </div>
         <div class="pnl-card">
           <div class="lb"><span>持仓盈亏</span><span>当前 ${s.covered} 只</span></div>
@@ -7313,7 +7333,7 @@
           <div class="sub">含已清仓已实现 ${PNL_MONEY(realized)}${realized ? ' · 删除持仓时结转' : ' · 暂无清仓记录'}</div>
         </div>
         <div class="pnl-note">
-          <div class="pnl-note-row"><b>口径</b><span>今日 = Σ(现价−昨收)×数量；持仓盈亏 = Σ(现价−成本)×数量（未实现）；<b>累计盈亏 = 持仓盈亏 + 已清仓已实现</b>。删除持仓时按当时现价结转进已实现台账，累计盈亏不变、持仓盈亏变小。</span></div>
+          <div class="pnl-note-row"><b>口径</b><span>今日 = Σ持仓(现价−昨收)×数量 + Σ当日卖出(卖价−昨收)×股数；持仓盈亏 = Σ(现价−成本)×数量（未实现）；<b>累计盈亏 = 持仓盈亏 + 已清仓已实现</b>。删除持仓时按当时现价结转进已实现台账，并把卖出当日涨跌 (卖价−昨收)×股数 计入今日盈亏，因此满足「昨日累计 + 今日盈亏 = 今日累计」。</span></div>
           <div class="pnl-note-row"><b>覆盖</b><span>${s.covered}/${s.totalCount} 只已填数量 · <span class="warn">${s.missing} 只未填数量，未计入金额</span>（点表格「编辑」补） · 市值 ¥${s.mv.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</span></div>
           <div class="pnl-note-row"><b>等权</b><span>全 ${s.totalCount} 只平均：今日 ${PNL_PCT(s.avgChg)} · 持仓 ${PNL_PCT(s.avgPnl)}（未填数量只参与百分比，不计入金额）</span></div>
           <div class="pnl-note-row"><b>明细</b><span>逐日盈亏与逐股贡献见上方<b>「盈亏日历」</b>视图，点某个交易日即可查看当日各股明细；已清仓的成交记录见<b>「清仓股」</b>。</span></div>
