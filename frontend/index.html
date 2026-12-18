@@ -856,6 +856,32 @@
   #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
   #tab-focus thead th,#tab-moves thead th{position:sticky;top:0;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
+  /* 关注池 / 成分股表：右侧冻结列。横向滚动看中段数据列时，档位与「＋持仓」按钮
+     始终贴右可见，随时能点。用 nth-last-child 从右数，免受中间列增删影响。
+     背景必须不透明且随行状态（普通/hover/选中）切换，否则滚动内容会从下面透出来。 */
+  #signalTableWrap th:last-child,#signalTableWrap td:last-child,
+  #memberTableWrap th:last-child,#memberTableWrap td:last-child{
+    position:sticky;right:0;z-index:2;width:86px;min-width:86px;
+    background:var(--panel);box-shadow:-6px 0 8px -7px rgba(0,0,0,.35)}
+  /* 主表倒数第二列「档位」：钉在操作列左侧，right = 操作列宽 86px */
+  #signalTableWrap th:nth-last-child(2),#signalTableWrap td:nth-last-child(2){
+    position:sticky;right:86px;z-index:2;width:58px;min-width:58px;
+    background:var(--panel)}
+  /* 冻结列表头层级要高于普通表头(3)，纵向滚动时交叉处才盖得住 */
+  #signalTableWrap thead th:last-child,#signalTableWrap thead th:nth-last-child(2),
+  #memberTableWrap thead th:last-child{z-index:4}
+  /* 行状态同步：hover / 选中时冻结列背景跟着变，避免颜色断层 */
+  #signalTableWrap tbody tr:hover td:last-child,
+  #signalTableWrap tbody tr:hover td:nth-last-child(2),
+  #memberTableWrap tbody tr:hover td:last-child{background:var(--panel2)}
+  #signalTableWrap tbody tr.selected td:last-child,
+  #signalTableWrap tbody tr.selected td:nth-last-child(2),
+  #memberTableWrap tbody tr.selected td:last-child{
+    background:linear-gradient(rgba(77,141,255,.12),rgba(77,141,255,.12)),var(--panel)}
+  html[data-theme="light"] #signalTableWrap tbody tr.selected td:last-child,
+  html[data-theme="light"] #signalTableWrap tbody tr.selected td:nth-last-child(2),
+  html[data-theme="light"] #memberTableWrap tbody tr.selected td:last-child{
+    background:linear-gradient(rgba(255,107,26,.09),rgba(255,107,26,.09)),var(--panel)}
   /* 用 ::-webkit-scrollbar 而不是 scrollbar-width：后者在 Win11 Chrome 上仍是
      自动隐藏的浮层条，看着像「没有滚动条」。这里要的是常显、能拖的那根。 */
   .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar,
@@ -2025,8 +2051,15 @@
       border-radius:9px;margin:0 0 10px;padding:9px 11px}
     /* 首列（一般是个股名称/代码）占满整行当卡头 */
     .mob-card tbody td:first-child{grid-column:1/-1;padding-bottom:6px;border-bottom:1px solid var(--tdline)}
-    .mob-card tbody td{display:block;position:static;min-width:0;white-space:normal !important;
-      text-align:left;padding:0;border-bottom:0;word-break:break-word}
+    /* position:static 必须盖过桌面端冻结列的 ID 规则（sticky），否则手机上
+       卡片单元格会被重新钉住；box-shadow 一并清掉，避免卡片格右侧留黑影。
+       选择器带 wrap 的 ID 前缀，特异性才压得住上面的 #...Wrap td:last-child。 */
+    #signalTableWrap .mob-card tbody td,#memberTableWrap .mob-card tbody td{
+      display:block;position:static;right:auto;min-width:0;white-space:normal !important;
+      text-align:left;padding:0;border-bottom:0;word-break:break-word;box-shadow:none;
+      background:transparent}
+    #signalTableWrap .mob-card tbody tr.selected td,
+    #memberTableWrap .mob-card tbody tr.selected td{background:transparent}
     .mob-card tbody td::before{content:attr(data-label);display:block;margin-bottom:2px;
       color:var(--muted);font-size:10px;font-weight:500;line-height:1.3}
     .mob-card tbody td>*{max-width:100%}
