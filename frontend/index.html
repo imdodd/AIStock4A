@@ -522,6 +522,17 @@
   .news-detail-s .x{font-size:11px;color:var(--muted);line-height:1.7;margin-top:4px}
   .news-detail-k{display:inline-block;padding:1px 7px;margin:3px 5px 0 0;border-radius:10px;
     background:rgba(77,141,255,.12);border:1px solid rgba(77,141,255,.28);color:var(--softblue);font-size:10.5px}
+  /* 个股分时新闻：各详情页通用区块，标题可点开原文 */
+  .stk-news{margin-top:10px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);padding:9px 11px}
+  .stk-news .sn-h{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--soft);font-weight:600;margin-bottom:7px}
+  .stk-news .sn-h .sn-n{font-size:10.5px;color:var(--muted);font-weight:400}
+  .stk-news .sn-list{display:flex;flex-direction:column;max-height:230px;overflow:auto}
+  .stk-news .sn-row{padding:6px 2px;border-bottom:1px solid var(--line)}
+  .sn-row:last-child{border-bottom:0}
+  .stk-news .sn-t{font-size:11.5px;line-height:1.6;color:var(--text)}
+  .stk-news a.sn-t:hover{color:var(--softblue);text-decoration:underline}
+  .stk-news .sn-meta{font-size:10px;color:var(--muted);margin-top:2px;display:flex;gap:8px}
+  .stk-news .sn-empty,.stk-news .sn-loading{font-size:11px;color:var(--muted);padding:8px 2px;line-height:1.7}
   .radar-lead{display:flex;justify-content:space-between;gap:10px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:12px}
   .radar-lead:hover{background:rgba(77,141,255,.12)}
   /* 被点开的强势股要留在视野里：否则 5min 卡片滚动后，用户回头不知道看的是哪只 */
@@ -2349,6 +2360,7 @@
           <div id="focusChart" class="chart" style="height:568px"></div>
           <div class="legend" id="focusLegend"></div>
           <div id="focusInfo" style="display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px"></div>
+          <div id="focusStockNews"></div>
           <div id="focusResearch"></div>
         </div>
       </div>
@@ -2397,6 +2409,7 @@
             <div id="mvChart" class="chart" style="height:340px"></div>
             <div class="legend" id="mvLegend"></div>
             <div id="mvInfo" style="display:grid;gap:10px;margin-top:10px"></div>
+            <div id="mvStockNews"></div>
           </div>
         </div>
       </div>
@@ -2508,6 +2521,7 @@
               </div>
               <div id="dgChart" class="chart" style="height:300px"></div>
               <div class="legend" id="dgLegend"></div>
+              <div id="dgStockNews"></div>
             </div>
           </div>
         </div>
@@ -2631,6 +2645,7 @@
           <aside class="hd-right" id="hdStop"></aside>
         </div>
         <div class="info-grid" id="hdInfo"></div>
+        <div id="holdStockNews"></div>
         <div id="hdResearch"></div>
       </div>
     </section>
@@ -2982,6 +2997,45 @@
     e.network = true;
     e.base = API_CANDIDATES[API_CANDIDATES.length - 1];
     throw e;
+  }
+
+  // ===== 个股分时新闻（同花顺）：各详情页通用区块 =====
+  // 按代码精确取，与宏观资讯（/api/news）完全隔离。并发切股用序号防串写；
+  // 持仓页隐私模式下新闻标题含公司名，渲染后交给 privacySchedule 补遮。
+  const STOCK_NEWS_SEQ = {};
+  async function renderStockNews(code, hostId) {
+    const host = document.getElementById(hostId);
+    if (!host) return;
+    const seq = (STOCK_NEWS_SEQ[hostId] || 0) + 1;
+    STOCK_NEWS_SEQ[hostId] = seq;
+    const shell = (body, note) => `<div class="stk-news"><div class="sn-h">个股新闻<span class="sn-n">${note || ''}</span></div>${body}</div>`;
+    if (!code) { host.innerHTML = shell('<div class="sn-empty">选中个股后显示其最新消息。</div>'); return; }
+    host.innerHTML = shell('', '加载中…');
+    try {
+      const d = await api('/api/stock/news?code=' + encodeURIComponent(code) + '&size=10');
+      if (STOCK_NEWS_SEQ[hostId] !== seq) return;   // 用户已切到别的股，丢弃本次结果
+      const items = (d && d.items) || [];
+      if (!d || d.configured === false) {
+        host.innerHTML = shell('<div class="sn-empty">未配置同花顺 Key。到右上角齿轮 → 密钥配置里填写后即可显示个股新闻。</div>', '未配置');
+        return;
+      }
+      if (!items.length) {
+        host.innerHTML = shell('<div class="sn-empty">该股暂无最新消息。</div>');
+        return;
+      }
+      const rows = items.map(it => {
+        const t = he(it.title || '');
+        const title = it.url && /^https?:\/\//.test(it.url)
+          ? `<a class="sn-t" href="${he(it.url)}" target="_blank" rel="noopener noreferrer">${t} ↗</a>`
+          : `<span class="sn-t">${t}</span>`;
+        return `<div class="sn-row">${title}<div class="sn-meta"><span>${he(it.time || '')}</span><span>${he(it.source || '')}</span></div></div>`;
+      }).join('');
+      host.innerHTML = shell(`<div class="sn-list">${rows}</div>`, `${items.length} 条 · 同花顺`);
+      if (S.privacy) privacySchedule();            // 持仓页异步补遮标题里的公司名
+    } catch (e) {
+      if (STOCK_NEWS_SEQ[hostId] !== seq) return;
+      host.innerHTML = shell('<div class="sn-empty">个股新闻取数失败，不影响其它数据。</div>', '暂不可用');
+    }
   }
 
   // 界面风格：head 内联脚本已用 localStorage 秒上色，这里再用服务端配置校准。
@@ -7839,6 +7893,7 @@
 
   async function loadInfoCards(h) {
     renderResearch(h.code, '#hdResearch', 'hd');     // 与关注页同一份研究档案
+    renderStockNews(h.code, 'holdStockNews');        // 个股分时新闻（隐私模式下由 observer 补遮）
     $('#hdInfo').innerHTML = '<div class="icard"><h5>基本信息</h5><div class="loading">加载中<span class="dot">●</span></div></div>'
       + '<div class="icard"><h5>基本面</h5><div class="loading">加载中<span class="dot">●</span></div></div>'
       + '<div class="icard"><h5>券商研报</h5><div class="loading">加载中<span class="dot">●</span></div></div>';
@@ -8623,6 +8678,7 @@
       el.innerHTML = `<div class="icard" style="grid-column:1/-1"><h5>基本信息</h5>
         <div class="empty">档案取数失败：${e.message}</div></div>`;
     }
+    renderStockNews(code, 'focusStockNews');      // 关注页 + 板块成分股详情共用此函数
     fitListHeights();
   }
 
@@ -9031,6 +9087,7 @@
     }
     const h = { code: r.code, name: r.name, sector: r.industry, stage: r.stage, sub: r.sub };
     $('#mvInfo').innerHTML = infoBasicCard(prof, h) + infoFinanceCard(prof) + infoReportCard(prof);
+    renderStockNews(r.code, 'mvStockNews');
     setAiContext(r, 'stock');                 // 只更新全局 AI 上下文，点悬浮图标才取数
     fitListHeights();
   }
@@ -11024,6 +11081,7 @@
     renderDgPlan(code, it);
     // 统一图位渲染（分时 / 全屏 / 周期切换由图位系统提供）
     drawDragonChart(code);
+    renderStockNews(code, 'dgStockNews');
     // AI 解读改由全局右下角悬浮入口承载：只更新上下文，面板关着时不发请求
     setAiContext({ code, name: it.name || code, industry: it.industry,
                    stage: it.stage, sub: it.sub }, 'stock');

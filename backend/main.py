@@ -563,6 +563,34 @@ def stock_profile(code: str, refresh: int = 0):
     return {"code": 0, "data": d, "meta": _meta()}
 
 
+# ---------------------------------------------------------------- 个股分时新闻
+_STOCK_NEWS_TTL = 30 * 60          # 30 分钟缓存：同花顺限流 90 次/分，详情频繁切换不宜每次都请求
+_stock_news_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+@app.get("/api/stock/news")
+def stock_news(code: str, size: int = 10):
+    """同花顺个股分时新闻：按代码精确取，供前端各详情页展示。
+
+    无 key / 取数失败返回空 items（不报错）；按 code 缓存 30 分钟。
+    与宏观资讯（/api/news）完全隔离：不过判断层、不写 news.json。
+    """
+    import time
+    from datasource import hithink
+    code = str(code or "").strip()
+    now = time.time()
+    hit = _stock_news_cache.get(code)
+    if hit and now - hit[0] < _STOCK_NEWS_TTL:
+        items = hit[1]
+    else:
+        items = hithink.stock_news(code, size=size)
+        # 空结果也缓存：无 key / 无数据的股票避免反复请求；配置页新存 key 后可手动刷新清缓存
+        _stock_news_cache[code] = (now, items)
+    return {"code": 0,
+            "data": {"code": code, "configured": hithink.available(), "items": items},
+            "meta": _meta()}
+
+
 # ---------------------------------------------------------------- 个股研究档案
 # 注意：具体路径要先于 /api/research/{code} 声明，否则 status 会被当成 code 匹配。
 @app.get("/api/research/status")

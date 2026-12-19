@@ -54,7 +54,7 @@ env_loader.load_env()
 from data_paths import DATA_DIR  # noqa: E402
 
 import news  # noqa: E402
-from datasource import nethttp  # noqa: E402
+from datasource import hithink, nethttp  # noqa: E402
 from jobs import news_update  # noqa: E402
 
 INBOX = os.path.join(DATA_DIR, "inbox", "news_raw")
@@ -78,6 +78,9 @@ FIXED_SOURCES = [
     {"name": "eastmoney_search", "label": "东方财富资讯", "kind": "eastmoney", "enabled": True},
     {"name": "sina_roll", "label": "新浪财经滚动", "kind": "sina_roll", "enabled": True},
     {"name": "official_rss", "label": "官方 RSS（占位）", "kind": "rss", "enabled": False, "url": ""},
+    # 同花顺资讯兜底：快讯 + 热门专题，字段映射实测 4/4 通过；无 key 时自动空转。
+    # 排在东财/新浪之后，只在前置源没覆盖到主题词时补位，不抢占主源口径。
+    {"name": "hithink_news", "label": "同花顺资讯", "kind": "hithink", "enabled": True},
 ]
 
 # 同一 host 本轮失败 2 次即熔断，不再继续打。东财风控越撞越严，这里刻意不重试。
@@ -296,7 +299,34 @@ def _rss(query: str, limit: int, label: str, url: str) -> list[dict]:
     return out
 
 
-_FIXED_ADAPTERS = {"eastmoney": _eastmoney, "sina_roll": _sina_roll, "rss": _rss}
+def _hithink(query: str, limit: int, label: str) -> list[dict]:
+    """同花顺资讯兜底源：快讯列表 + 热门专题，按主题词本地过滤。
+
+    无 key 时 hithink.news() 直接返回空列表，这里不记错误、不发请求；
+    单接口失败也只跳过，保持 none 档「一个源失败换下一个」的语义。
+    """
+    # 候选池放大到覆盖接口单页上限（快讯 20 + 专题 12），不增加请求次数，
+    # 只让主题词过滤有足够样本；主题命中率实测偏低，缺了专题会更少。
+    rows = hithink.news(limit=max(limit * 8, 40))
+    words = [w for w in re.split(r"[\s,，]+", query) if len(w) >= 2]
+    out: list[dict] = []
+    for r in rows:
+        title, summary = r.get("title") or "", r.get("raw_summary") or ""
+        if words and not any(w in title or w in summary for w in words):
+            continue
+        it = make_item(title=title, url=r.get("url"),
+                       source=r.get("source") or label,
+                       time=r.get("time"), raw_summary=summary,
+                       provider="hithink", query=query)
+        if it:
+            out.append(it)
+        if len(out) >= limit:
+            break
+    return out
+
+
+_FIXED_ADAPTERS = {"eastmoney": _eastmoney, "sina_roll": _sina_roll,
+                   "rss": _rss, "hithink": _hithink}
 
 
 class NoneProvider(SearchProvider):

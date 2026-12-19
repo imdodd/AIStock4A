@@ -4,7 +4,7 @@
     盘中：腾讯（免费实时）→ 东财（口径最全）→ tushare（盘后口径）
     EOD ：东财 → tushare → 腾讯/缓存
 本模块是 tushare 访问的全站唯一实现：
-    · token 只读环境变量 / .env，绝不打印、绝不入 Git
+    · token 读配置页密钥文件（优先）/ 环境变量 / .env，绝不打印、绝不入 Git
     · HTTP 走直连 opener（实测本机代理对 api.tushare.pro 返回 403）
     · 全局滑动窗口限流（TUSHARE_RPM，默认 180 次/分钟）
     · 原始响应统一转成 list[dict]（fields × items 拉平）
@@ -45,8 +45,29 @@ class TushareError(RuntimeError):
         super().__init__(f"Tushare {api} 失败 code={code}: {msg}")
 
 
+def _secret_file_token() -> str:
+    """读配置页写入的 .secrets/tushare.json（跟随 DATA_DIR）；每次重读，保存即生效。"""
+    try:
+        from data_paths import DATA_DIR
+        data_dir = DATA_DIR
+    except Exception:                       # 独立脚本可能未把 backend 加入 sys.path
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        raw = (os.environ.get("ASTOCK_DATA_DIR") or "").strip()
+        data_dir = raw if os.path.isabs(raw) else os.path.join(root, raw or "data")
+    try:
+        with open(os.path.join(data_dir, ".secrets", "tushare.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    return str(d.get("token") or "").strip() if isinstance(d, dict) else ""
+
+
 def _token() -> str:
-    """按环境变量 → .env 的顺序取 token；只返回字符串，不记录来源细节。"""
+    """按「密钥文件 → 环境变量 → 内存缓存 → .env」取 token；只返回字符串，不记录来源细节。"""
+    # 配置页写入的文件优先：每次重读，保存即生效；无文件才走历史链路。
+    file_tok = _secret_file_token()
+    if file_tok:
+        return file_tok
     tok = (os.environ.get("TUSHARE_TOKEN") or "").strip()
     if tok:
         return tok

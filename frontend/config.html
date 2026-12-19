@@ -61,6 +61,7 @@ a{color:var(--blue);text-decoration:none}
 .card h2::before{content:"";width:3px;height:13px;border-radius:2px;background:var(--blue)}
 .card:nth-of-type(2) h2::before{background:var(--violet)}
 .card:nth-of-type(3) h2::before{background:var(--cyan)}
+.card:nth-of-type(4) h2::before{background:var(--amber)}
 .card .desc{color:var(--sub);font-size:11px;margin:0 0 12px}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:11px}
 label{display:block;font-size:11px;color:var(--sub);margin-bottom:4px}
@@ -225,6 +226,52 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 
   <section class="card">
+    <h2>数据源 · Tushare</h2>
+    <p class="desc">行情 / 申万资金流的付费兜底源（东财限流时启用）。不填则沿用环境变量或仓库根 <code>.env</code> 里的 <code>TUSHARE_TOKEN</code>；在此保存后写入本机密钥文件，即时生效、无需重启。</p>
+    <div class="status">
+      <span>当前状态</span><span class="chip no" id="tushareChip">检查中…</span>
+      <span id="tushareMask"></span><span id="tushareSource"></span>
+      <button type="button" class="clear" onclick="clearKey('tushare.token')">清除已存密钥</button>
+    </div>
+    <div class="row">
+      <div>
+        <label>Token（留空 = 保持现有值，永不回显）</label>
+        <input id="tushare_token" type="password" class="mono" autocomplete="new-password"
+               placeholder="未设置，粘贴后保存">
+      </div>
+    </div>
+    <div class="hint" style="margin-top:9px">Token 到 <code>tushare.pro</code> 账户页获取；本页写入 <code>.secrets/tushare.json</code>，与 <code>.env</code> 旧值不冲突且文件优先。清除本页密钥后会回退到 <code>.env</code> 旧值。</div>
+    <div class="actions">
+      <button type="button" id="tushareSaveBtn" onclick="saveTushare()">保存 Tushare Token</button>
+      <span class="hint" id="tushareSaveHint">即时生效，无需重启</span>
+    </div>
+    <div class="msg" id="tushareMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>数据源 · 同花顺金融 API</h2>
+    <p class="desc">资讯兜底源：<b>快讯 + 热门专题</b>已接入 <code>none</code> 档固定源，排在东财/新浪之后；个股新闻/公告需股票代码映射暂未接。无 Key 自动跳过，大盘申万资金流永不使用该源。</p>
+    <div class="status">
+      <span>当前状态</span><span class="chip no" id="hithinkChip">检查中…</span>
+      <span id="hithinkMask"></span><span id="hithinkSource"></span>
+      <button type="button" class="clear" onclick="clearKey('hithink.api_key')">清除已存密钥</button>
+    </div>
+    <div class="row">
+      <div>
+        <label>API Key（留空 = 保持现有值，永不回显）</label>
+        <input id="hithink_api_key" type="password" class="mono" autocomplete="new-password"
+               placeholder="未设置，粘贴后保存">
+      </div>
+    </div>
+    <div class="hint" style="margin-top:9px">Key 到 <code>fuyao.aicubes.cn/admin</code> 申请；保存后可用 <code>python tools/probe_hithink.py</code> 实测字段口径。</div>
+    <div class="actions">
+      <button type="button" id="hithinkSaveBtn" onclick="saveHithink()">保存同花顺 Key</button>
+      <span class="hint" id="hithinkSaveHint">即时生效，无需重启</span>
+    </div>
+    <div class="msg" id="hithinkMsg"></div>
+  </section>
+
+  <section class="card">
     <h2>产出通道</h2>
     <p class="desc">决定盘后批处理用哪一档 producer 生成解读；档位改动会同步到当前进程，无需重启。</p>
     <div class="row">
@@ -262,6 +309,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   仅新增 POST 端点，GET 路由集合不变。<br>
   设 <code>CONFIG_API_ENABLED=0</code> 可整体关闭配置能力；密钥文件也可用
   <code>python -m tools.set_llm_key</code> 命令行维护。<br>
+  数据源 Tushare Token / 同花顺 Key 也写入本机 <code>data/.secrets/</code>（tushare.json / hithink.json），与命令行工具共用；<br/>
   主界面右上角齿轮入口可在密钥配置、自动交易、调度任务管理、运行监控之间切换；
   自动交易已独立为 <code>/static/autotrade.html</code> 页面，本页不再承载；
   从静态预览打开时 <code>?api=</code> 会自动透传，不会回退到任何固定端口。
@@ -324,8 +372,17 @@ function fill(s) {
   $('apiText').textContent = '配置接口已启用（仅本机）';
   chip('llmChip', s.llm.configured, s.llm.source);
   chip('searchChip', s.search.configured, s.search.source);
+  chip('tushareChip', !!(s.tushare && s.tushare.configured), s.tushare && s.tushare.source);
+  chip('hithinkChip', !!(s.hithink && s.hithink.configured), s.hithink && s.hithink.source);
   $('llmMask').textContent = s.llm.masked ? ('掩码 ' + s.llm.masked) : '';
   $('searchMask').textContent = s.search.masked ? ('掩码 ' + s.search.masked) : '';
+  $('tushareMask').textContent = (s.tushare && s.tushare.masked) ? ('掩码 ' + s.tushare.masked) : '';
+  $('tushareSource').textContent = !s.tushare ? '' : s.tushare.source === 'both'
+    ? '（环境变量/.env 与密钥文件都有值，文件优先）'
+    : s.tushare.source === 'env' ? '（当前来自环境变量或 .env，本页未存）' : '';
+  $('hithinkMask').textContent = (s.hithink && s.hithink.masked) ? ('掩码 ' + s.hithink.masked) : '';
+  $('hithinkSource').textContent = s.hithink && s.hithink.source === 'both'
+    ? '（环境变量与密钥文件都有值，文件优先）' : '';
   $('llmSource').textContent = s.llm.source === 'both'
     ? '（环境变量与密钥文件都有值，文件优先）' : '';
   $('searchSource').textContent = s.search.source === 'both'
@@ -360,6 +417,13 @@ function fill(s) {
   $('search_results_path').value = s.search.results_path || 'results';
   $('search_max_queries').value = s.search.max_queries ?? 4;
   $('search_max_results').value = s.search.max_results ?? 5;
+
+  $('tushare_token').value = '';
+  $('tushare_token').placeholder = (s.tushare && s.tushare.masked)
+    ? ('已保存：' + s.tushare.masked + '（留空不改）') : '未设置，粘贴后保存';
+  $('hithink_api_key').value = '';
+  $('hithink_api_key').placeholder = (s.hithink && s.hithink.masked)
+    ? ('已保存：' + s.hithink.masked + '（留空不改）') : '未设置，粘贴后保存';
 
   const theme = (s.ui && s.ui.theme) || 'light';
   $('theme').value = theme;
@@ -407,6 +471,12 @@ $('form').addEventListener('submit', async ev => {
       max_queries: $('search_max_queries').value,
       max_results: $('search_max_results').value
     },
+    tushare: {
+      token: $('tushare_token').value.trim()
+    },
+    hithink: {
+      api_key: $('hithink_api_key').value.trim()
+    },
     switches: {
       PRODUCER: $('PRODUCER').value,
       SEARCH_PROVIDER: $('SEARCH_PROVIDER').value
@@ -420,6 +490,8 @@ $('form').addEventListener('submit', async ev => {
     fill(d.state);
     $('llm_api_key').value = '';
     $('search_api_key').value = '';
+    $('tushare_token').value = '';
+    $('hithink_api_key').value = '';
     const changed = (d.changed || []).length ? esc(d.changed.join('、')) : '无变更';
     const themeTip = (d.changed || []).includes('ui.theme')
       ? '<br/>界面风格已切换；主界面刷新后同步。' : '';
@@ -431,13 +503,118 @@ $('form').addEventListener('submit', async ev => {
   }
 });
 
+// Tushare Token 就地保存：只提交 tushare 字段，不影响同页其它密钥/档位。
+async function saveTushare() {
+  const btn = $('tushareSaveBtn');
+  const m = $('tushareMsg');
+  const token = $('tushare_token').value.trim();
+  if (!token) {
+    m.className = 'msg warn';
+    m.innerHTML = '请先粘贴 Token；留空表示保持现有值，请用页面底部的「保存配置」。';
+    m.style.display = 'block';
+    return;
+  }
+  btn.disabled = true;
+  m.className = 'msg';
+  m.innerHTML = '正在保存…';
+  m.style.display = 'block';
+  try {
+    const d = await post('/api/config/save', {tushare: {token: token}});
+    // 只刷新 Tushare 卡片，避免 fill() 把同页其它尚未保存的输入框清空
+    const ts = (d.state && d.state.tushare) || {};
+    chip('tushareChip', !!ts.configured, ts.source);
+    $('tushareMask').textContent = ts.masked ? ('掩码 ' + ts.masked) : '';
+    $('tushareSource').textContent = ts.source === 'both'
+      ? '（环境变量/.env 与密钥文件都有值，文件优先）'
+      : ts.source === 'env' ? '（当前来自环境变量或 .env，本页未存）' : '';
+    $('tushare_token').value = '';
+    $('tushare_token').placeholder = ts.masked
+      ? ('已保存：' + ts.masked + '（留空不改）') : '未设置，粘贴后保存';
+    m.className = 'msg';
+    m.innerHTML = '<b>已保存。</b>变更：' + esc((d.changed || []).join('、') || '无变更')
+      + '。Token 读取即时生效，无需重启。';
+  } catch (e) {
+    m.className = 'msg err';
+    m.innerHTML = '<b>保存失败：</b>' + esc(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 同花顺 Key 就地保存：只提交 hithink 字段，不影响同页其它密钥/档位。
+async function saveHithink() {
+  const btn = $('hithinkSaveBtn');
+  const m = $('hithinkMsg');
+  const key = $('hithink_api_key').value.trim();
+  if (!key) {
+    m.className = 'msg warn';
+    m.innerHTML = '请先粘贴 API Key；留空表示保持现有值，请用页面底部的「保存配置」。';
+    m.style.display = 'block';
+    return;
+  }
+  btn.disabled = true;
+  m.className = 'msg';
+  m.innerHTML = '正在保存…';
+  m.style.display = 'block';
+  try {
+    const d = await post('/api/config/save', {hithink: {api_key: key}});
+    // 只刷新同花顺卡片，避免 fill() 把同页其它尚未保存的输入框清空
+    const hs = (d.state && d.state.hithink) || {};
+    chip('hithinkChip', !!hs.configured, hs.source);
+    $('hithinkMask').textContent = hs.masked ? ('掩码 ' + hs.masked) : '';
+    $('hithinkSource').textContent = hs.source === 'both'
+      ? '（环境变量与密钥文件都有值，文件优先）' : '';
+    $('hithink_api_key').value = '';
+    $('hithink_api_key').placeholder = hs.masked
+      ? ('已保存：' + hs.masked + '（留空不改）') : '未设置，粘贴后保存';
+    m.className = 'msg';
+    m.innerHTML = '<b>已保存。</b>变更：' + esc((d.changed || []).join('、') || '无变更')
+      + '。现在可运行 <code>python tools/probe_hithink.py</code> 实测字段口径。';
+  } catch (e) {
+    m.className = 'msg err';
+    m.innerHTML = '<b>保存失败：</b>' + esc(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function clearKey(item) {
-  const who = item.startsWith('llm') ? 'AI 解读' : '资讯检索';
-  if (!confirm('确认清除「' + who + '」已保存的密钥？清除后该通道会退到本地规则，且不可撤销。')) return;
+  const who = item.startsWith('llm') ? 'AI 解读'
+            : item.startsWith('tushare') ? 'Tushare 数据源'
+            : item.startsWith('hithink') ? '同花顺数据源' : '资讯检索';
+  const tip = item.startsWith('tushare')
+    ? '清除后将回退到环境变量/.env 中的 TUSHARE_TOKEN（若仍有值），本页不再保存密钥。'
+    : item.startsWith('hithink')
+    ? '清除后同花顺数据源会自动跳过，现有链路不受影响。'
+    : '清除后该通道会退到本地规则。';
+  if (!confirm('确认清除「' + who + '」已保存的密钥？' + tip + '且不可撤销。')) return;
   try {
     const d = await post('/api/config/save', {clear: [item]});
-    fill(d.state);
-    showMsg('已清除 ' + esc(item) + ' 的密钥，配置即时生效。', 'warn');
+    if (item.startsWith('tushare')) {
+      const ts = (d.state && d.state.tushare) || {};
+      chip('tushareChip', !!ts.configured, ts.source);
+      $('tushareMask').textContent = '';
+      $('tushareSource').textContent = ts.source === 'env' ? '（已回退到环境变量/.env）' : '';
+      $('tushare_token').placeholder = '未设置，粘贴后保存';
+      const m = $('tushareMsg');
+      m.className = 'msg warn';
+      m.innerHTML = '已清除本页保存的 Tushare Token，配置即时生效。'
+        + (ts.configured ? '当前回退到环境变量/.env 中的旧值。' : '');
+      m.style.display = 'block';
+    } else if (item.startsWith('hithink')) {
+      const hs = (d.state && d.state.hithink) || {};
+      chip('hithinkChip', !!hs.configured, hs.source);
+      $('hithinkMask').textContent = '';
+      $('hithinkSource').textContent = '';
+      $('hithink_api_key').placeholder = '未设置，粘贴后保存';
+      const m = $('hithinkMsg');
+      m.className = 'msg warn';
+      m.innerHTML = '已清除同花顺 Key，数据源将自动跳过，配置即时生效。';
+      m.style.display = 'block';
+    } else {
+      fill(d.state);
+      showMsg('已清除 ' + esc(item) + ' 的密钥，配置即时生效。', 'warn');
+    }
   } catch (e) {
     showMsg('<b>清除失败：</b>' + esc(e.message), 'err');
   }
