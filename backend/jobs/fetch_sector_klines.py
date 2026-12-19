@@ -302,6 +302,7 @@ def main(argv=None) -> int:
     got_light, got_full = 0, 0
     from_seed = 0                   # 本次由静态种子补齐的板块数（零网络）
     from_clist = 0                  # 本次由 clist 批量快照补齐的板块数
+    from_tushare_dc = 0             # 本次由 tushare dc_daily（东财同源）补齐的板块数
     shadow_rows: list[dict] = []    # --shadow 比对明细
     streak = 0                      # 连续失败计数（仅东财抓取路径）：单个板块偶发失败跳过即可
     STREAK_LIMIT = 5
@@ -341,16 +342,20 @@ def main(argv=None) -> int:
         fresh = []
         if mode == "全量":
             # 静态种子口径与申万官方/东财不一致（2026-12-03 事故：乘用车
-            # 种子 3100 vs 官方 12613），先试 Tushare 申万指数整段重建；
+            # 种子 3100 vs 官方 12613），先试 Tushare 整段重建；
             # 只有 Tushare 不可用时才退回种子，避免脏口径再次并入序列。
+            #
+            # 2026-12-19：Tushare 备源优先 dc_daily（东财 BK 口径，与本地历史
+            # 同源，量纲闸门可直接放行）；sw_daily 是申万指数口径，同日值常与
+            # 本地差数倍而被整批拒写，降级为 dc_daily 不可用时的兜底。
             try:
                 from datasource import tushare
                 if tushare.available():
-                    digits = re.sub(r"\D", "", pt)
-                    sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
-                    if sw:
-                        rows = tushare.call("sw_daily", {
-                            "ts_code": sw,
+                    # ① 东财同源：dc_daily(BKxxxx.DC) → 标准 bar，历史口径一致
+                    try:
+                        bk_ts = str(bk or "").upper().replace(".DC", "") + ".DC"
+                        rows = tushare.call("dc_daily", {
+                            "ts_code": bk_ts,
                             "start_date": tushare._start_date(args.limit),
                             "end_date": datetime.now().strftime("%Y%m%d"),
                         })
@@ -358,7 +363,24 @@ def main(argv=None) -> int:
                         cand = [b for b in cand if b.get("date") and b.get("close")]
                         if (len(cand) >= args.min
                                 and (not local_last or cand[-1]["date"] > local_last)):
-                            fresh, src = cand, "tushare"
+                            fresh, src = cand, "tushare-dc"
+                    except Exception:  # noqa: BLE001 - dc_daily 不可用，退回申万
+                        pass
+                    # ② 申万口径兜底（口径不同，量纲闸门可能拦）
+                    if not fresh:
+                        digits = re.sub(r"\D", "", pt)
+                        sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
+                        if sw:
+                            rows = tushare.call("sw_daily", {
+                                "ts_code": sw,
+                                "start_date": tushare._start_date(args.limit),
+                                "end_date": datetime.now().strftime("%Y%m%d"),
+                            })
+                            cand = tushare._bars(rows)
+                            cand = [b for b in cand if b.get("date") and b.get("close")]
+                            if (len(cand) >= args.min
+                                    and (not local_last or cand[-1]["date"] > local_last)):
+                                fresh, src = cand, "tushare"
             except Exception:  # noqa: BLE001 - 备源失败继续走种子/东财
                 pass
             if not fresh:
@@ -441,6 +463,8 @@ def main(argv=None) -> int:
             from_clist += 1
         else:
             time.sleep(REQ_SLEEP)          # 只有逐板块抓 kline 才需要刻意间隔
+        if src == "tushare-dc":
+            from_tushare_dc += 1
         log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] {len(fresh)} 根 → 合并后 {len(store[pt])} 根"
             f" (末 {store[pt][-1]['date']})", fh)
 
@@ -485,7 +509,8 @@ def main(argv=None) -> int:
     if got or fixed_jumps:
         save_store(store)
         log(f"③ 写入 {KLINE_FILE}：本次补齐 {got} 个板块（轻量 {got_light} · 全量 {got_full}，"
-            f"其中 clist {from_clist} · 种子 {from_seed} · 东财 {got-from_seed-from_clist}）"
+            f"其中 clist {from_clist} · 种子 {from_seed} · tushare-dc {from_tushare_dc} "
+            f"· 东财/申万 {got-from_seed-from_clist-from_tushare_dc}）"
             f"· 历史不足保留 {short} · 失败/熔断 {failed} · 零增量 {zero_gain}", fh)
     else:
         log(f"③ 无板块补齐成功（不足 {short} · 失败 {failed} · 零增量 {zero_gain}），"
