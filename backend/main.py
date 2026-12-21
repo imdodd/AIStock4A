@@ -877,6 +877,83 @@ def alerts():
     return {"code": 0, "data": out[:30], "meta": _meta()}
 
 
+@app.get("/api/framework/{code}")
+def framework_eval(code: str, date: str = ""):
+    """买点评测：读取已落盘的定价框架 + 风险评测结果。
+
+    评测由 jobs/build_framework_eval.py 生成，落盘在
+    {DATA_DIR}/reports/framework_traces/{code}_{date}.json。
+    date 为空时取该标的最新一份；没跑过评测返回 exists=False，
+    前端降级为「今日未跑评测」提示，不报错、不阻塞图表。
+    """
+    import glob as _glob
+    import re as _re
+    base = os.path.join(DATA_DIR, "reports", "framework_traces")
+    slug = safe_slug(code)
+    # 注意：前端 api() 统一取 (await r.json()).data，所有返回必须裹在 data 里
+    if not os.path.isdir(base):
+        return {"code": 0, "data": {"exists": False, "code": code, "date": date or None,
+                                    "dates": []}}
+
+    # 该股所有评测日期，按时间倒序（评测日期标记在文件名与 index.json 里）
+    all_files = _glob.glob(os.path.join(base, f"{slug}_*.json"))
+    date_re = _re.compile(r"^" + _re.escape(slug) + r"_(\d{4}-\d{2}-\d{2})\.json$")
+    avail_dates = sorted((date_re.match(os.path.basename(p)).group(1)
+                          for p in all_files if date_re.match(os.path.basename(p))),
+                         reverse=True)
+
+    if date:
+        p = os.path.join(base, f"{slug}_{date}.json")
+        files = [p] if os.path.exists(p) else []
+    else:
+        files = sorted(all_files, reverse=True)
+    if not files:
+        return {"code": 0, "data": {"exists": False, "code": code,
+                                    "date": date or None, "dates": avail_dates}}
+    p = files[0]
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        d["exists"] = True
+        d["dates"] = avail_dates                 # 倒序历史，供前端日期切换
+        d["trace_date"] = os.path.basename(p)[len(slug) + 1:-5]
+        d.setdefault("eval_date", d["trace_date"])
+        return {"code": 0, "data": d}
+    except Exception as e:
+        return {"code": 0, "data": {"exists": False, "code": code,
+                                    "dates": avail_dates, "error": str(e)}}
+
+
+@app.post("/api/framework/scan")
+def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: int = 60):
+    """手动触发买点评测（默认关注买点 + 当日异动个股）。
+
+    定时链路：EOD ⑦b 跑关注买点、scheduler 15:58 跑异动个股；本接口供前端
+    「立即重跑」使用。返回任务 stdout 摘要，不阻塞前端超过任务自身耗时。
+    """
+    import subprocess
+    import sys
+    safe_slug(date, "日期") if date else None
+    for c in [x.strip() for x in codes.split(",") if x.strip()]:
+        safe_slug(c, "股票代码")
+    if source not in ("all", "focus", "screener"):
+        raise HTTPException(400, "source 只支持 all / focus / screener")
+    cmd = [sys.executable, "-m", "jobs.build_framework_eval", "--source", source,
+           "--limit", str(max(1, min(int(limit), 200)))]
+    if date:
+        cmd += ["--date", date]
+    if codes:
+        cmd += ["--codes", codes]
+    try:
+        p = subprocess.run(cmd, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=1800)
+        return {"code": 0, "data": {"ok": p.returncode == 0, "tail": (p.stdout or "")[-800:],
+                                    "error": (p.stderr or "")[-300:]}, "meta": _meta()}
+    except Exception as e:
+        raise HTTPException(500, f"评测任务执行失败：{type(e).__name__}: {e}")
+
+
 @app.get("/api/chart/{code}")
 def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
     """K 线图数据。

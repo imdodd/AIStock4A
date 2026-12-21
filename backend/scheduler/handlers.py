@@ -411,6 +411,30 @@ def h_screener_scan(params: dict, ctx: dict) -> dict:
                        {**ctx, "timeout": int(params.get("timeout") or 600)})
 
 
+def h_framework_eval(params: dict, ctx: dict) -> dict:
+    """买点评测：对关注池买点股 + 当日异动个股自动跑定价框架+风险评测。
+
+    排在 EOD（含 ⑦b 关注买点评测）与异动扫描（15:52）之后。两次触发分工：
+      · EOD ⑦b 只跑 --source focus（关注池买点股）；
+      · 本任务跑 --source screener（异动个股），补齐异动模块的评测。
+    同一只票若两边都命中，后跑的覆盖当天 trace，属预期行为（评测日期相同）。
+    评测失败只记 detail，不影响上游任务。
+    """
+    g = _guard(ctx, "framework_eval")
+    if g:
+        return g
+    source = str(params.get("source") or "screener")
+    if source not in ("all", "focus", "screener"):
+        source = "screener"
+    args = ["--source", source]
+    if params.get("date"):
+        args += ["--date", str(params["date"])]
+    if params.get("limit"):
+        args += ["--limit", str(int(params["limit"]))]
+    return _subprocess("jobs.build_framework_eval", args,
+                       {**ctx, "timeout": int(params.get("timeout") or 900)})
+
+
 def h_flow_radar(params: dict, ctx: dict) -> dict:
     """板块资金雷达：按日聚合资金流 / 强势股 / 资讯催化，落盘一张因果表。
 
@@ -509,6 +533,7 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "autotrade": h_autotrade,
     "dragon": h_dragon,
     "screener_scan": h_screener_scan,
+    "framework_eval": h_framework_eval,
     "flow_radar": h_flow_radar,
     "tracking_review": h_tracking_review,
     "weekly_review": h_weekly_review,
@@ -580,6 +605,11 @@ FIXED_JOBS: tuple[dict, ...] = (
     # 耗时约 1~3 分钟，给后面的雷达留足 3 分钟缓冲。
     {"id": "screener_scan", "job_type": "screener_scan", "cron": "52 15 * * 1-5",
      "params": {}, "note": "全市场异动快照（腾讯源）：15:52 产出当日强势股，供 16:05 资金雷达使用"},
+    # 买点评测（异动个股）：排在异动扫描 15:52 之后，对当日异动股跑定价框架+风险评测，
+    # 落盘 framework_traces/{code}_{date}.json；关注池买点股已由 EOD ⑦b 评测。
+    {"id": "framework_eval_anomaly", "job_type": "framework_eval", "cron": "58 15 * * 1-5",
+     "params": {"source": "screener"},
+     "note": "买点评测（异动模块）：15:58 对当日量能异动个股自动跑评测并留存日期"},
     # 资金雷达挪到 16:05：EOD 15:30、擒龙 15:45、事件巡检 15:50、
     # 异动快照 15:52 之后，确保强势股快照与资金流同日，不再 T-1。
     {"id": "flow_radar", "job_type": "flow_radar", "cron": "5 16 * * 1-5",

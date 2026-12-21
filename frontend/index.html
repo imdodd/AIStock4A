@@ -1456,6 +1456,40 @@
     border-radius:14px;padding:4px 11px;font-size:11.5px;cursor:pointer}
   .res-tabs button:hover{color:var(--text)}
   .res-tabs button.active{background:rgba(77,141,255,.18);border-color:var(--accent);color:#fff}
+  /* 关注页右栏：关键点图 / 买点评测 切换 */
+  .fr-tabs{display:flex;gap:6px;margin-bottom:8px;border-bottom:1px solid var(--line);padding-bottom:8px}
+  .fr-tabs button{background:transparent;border:1px solid var(--line);color:var(--muted);
+    border-radius:14px;padding:5px 14px;font-size:12px;cursor:pointer}
+  .fr-tabs button:hover{color:var(--text)}
+  .fr-tabs button.active{background:rgba(77,141,255,.18);border-color:var(--accent);color:#fff}
+  .fw-card{font-size:12px;line-height:1.7;color:var(--text)}
+  .fw-card h4{font-size:12.5px;color:var(--accent);margin:14px 0 6px;font-weight:600}
+  .fw-card h4:first-child{margin-top:2px}
+  .fw-card table{width:100%;border-collapse:collapse;margin:6px 0;font-size:11.5px}
+  .fw-card th,.fw-card td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+  .fw-card th{background:rgba(77,141,255,.07);color:var(--muted);font-weight:600;white-space:nowrap}
+  .fw-card .fw-key td:first-child{color:var(--muted);white-space:nowrap;width:110px}
+  .fw-card .fw-note{color:var(--muted);font-size:11px;margin:4px 0}
+  .fw-card .fw-warn{color:#f5a623}
+  .fw-card .fw-content{background:rgba(77,141,255,.04);border:1px solid var(--line);
+    border-radius:6px;padding:8px 10px;white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto}
+  .fw-card .fw-empty{color:var(--muted);padding:24px 8px;text-align:center}
+  .fw-card .fw-tag{display:inline-block;background:rgba(77,141,255,.14);border:1px solid var(--line);
+    border-radius:4px;padding:1px 7px;margin:0 4px 4px 0;font-size:11px}
+  .fw-card .fw-hi{color:#ef4444;font-weight:600}
+  .fw-card .fw-mid{color:#f5a623;font-weight:600}
+  .fw-card .fw-lo{color:#22c55e;font-weight:600}
+  /* 买点评测：多日期倒序切换条 + 手动重跑按钮 */
+  .fw-dates{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;
+    padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .fw-dates-label{color:var(--muted);font-size:11px;margin-right:2px}
+  .fw-date{background:transparent;border:1px solid var(--line);color:var(--muted);
+    border-radius:12px;padding:3px 10px;font-size:11px;cursor:pointer}
+  .fw-date:hover{color:var(--text)}
+  .fw-date.active{background:rgba(77,141,255,.18);border-color:var(--accent);color:#fff}
+  .fw-card .fw-run{background:rgba(77,141,255,.14);border:1px solid var(--accent);
+    color:var(--accent);border-radius:7px;padding:5px 14px;font-size:11.5px;cursor:pointer}
+  .fw-card .fw-run:disabled{opacity:.5;cursor:not-allowed}
   .res-scen{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 12px}
   .res-scen .sc{background:rgba(77,141,255,.05);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
   .res-scen .sc .lbl{font-size:11px;color:var(--muted)}
@@ -2358,12 +2392,19 @@
           </div>
         </div>
         <div class="panel focus-right">
-          <h3 id="focusChartTitle">标的关键点图</h3>
-          <div id="focusChart" class="chart" style="height:568px"></div>
-          <div class="legend" id="focusLegend"></div>
-          <div id="focusInfo" style="display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px"></div>
-          <div id="focusStockNews"></div>
-          <div id="focusResearch"></div>
+          <div class="fr-tabs" id="focusRightTabs">
+            <button data-fr="chart" class="active">关键点图</button>
+            <button data-fr="framework">买点评测</button>
+          </div>
+          <div id="frChartPane">
+            <h3 id="focusChartTitle">标的关键点图</h3>
+            <div id="focusChart" class="chart" style="height:568px"></div>
+            <div class="legend" id="focusLegend"></div>
+            <div id="focusInfo" style="display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px"></div>
+            <div id="focusStockNews"></div>
+            <div id="focusResearch"></div>
+          </div>
+          <div id="frFrameworkPane" hidden></div>
         </div>
       </div>
     </section>
@@ -2408,10 +2449,17 @@
           <h3 id="mvChartTitle">异动个股详情</h3>
           <div id="mvEmpty" class="empty">点击左侧异动股查看：图形 / 基本信息 / 基本面 / 券商研报 / 行业与阶段。想看 AI 为什么异动，点右下角悬浮按钮。</div>
           <div id="mvDetail" style="display:none">
-            <div id="mvChart" class="chart" style="height:340px"></div>
-            <div class="legend" id="mvLegend"></div>
-            <div id="mvInfo" style="display:grid;gap:10px;margin-top:10px"></div>
-            <div id="mvStockNews"></div>
+            <div class="fr-tabs" id="mvRightTabs">
+              <button data-mvfr="chart" class="active">异动图形</button>
+              <button data-mvfr="framework">买点评测</button>
+            </div>
+            <div id="mvChartPane">
+              <div id="mvChart" class="chart" style="height:340px"></div>
+              <div class="legend" id="mvLegend"></div>
+              <div id="mvInfo" style="display:grid;gap:10px;margin-top:10px"></div>
+              <div id="mvStockNews"></div>
+            </div>
+            <div id="mvFrameworkPane" hidden></div>
           </div>
         </div>
       </div>
@@ -3170,6 +3218,8 @@
     signalFilter: 'all', signalGrade: '', signalSub: '',
     signalSort: 'date', signalOrder: 'desc',    // 关注信号默认按触发日倒排（最新信号在前）；点表头可改
     sectorCode: null, focusCode: null, holdingCode: null,
+    frTab: 'chart',                 // 关注页右栏：chart 关键点图 / framework 买点评测
+    mvFrTab: 'chart',               // 异动页右栏：chart 异动图形 / framework 买点评测
     pendingSectorCode: null, pendingFlowSector: null, flowMapNote: null, flowDetail: null,
     flowDetailMode: false, flowDetailPrevTitle: null,
     // 东财资金流行业详情：个股强弱面板的筛选/排序状态与本地阶段缓存
@@ -5525,6 +5575,8 @@
     renderSignalTable();
     const code = S.focusCode;
     if (!code) return;
+    // 右栏停在「买点评测」时切股票 → 跟着刷新评测；图表照常后台画（切回即可见）
+    if (S.frTab === 'framework') renderFrameworkPane(code);
     const d = withLiveBar(await chartOf(code), await liveOf(code));
     const sig = S.signals.find(s => s.code === code);
     const meta = [...S.watch, ...S.holdings].find(x => x.code === code) || {};
@@ -8685,6 +8737,244 @@
     fitListHeights();
   }
 
+  // ================= 关注页右栏 · 买点评测 =================
+  // 读取 /api/framework/{code} 已落盘的评测结果，按「结论层 + 四块评测过程」渲染。
+  // 数据源：backend/data/reports/framework_traces/{code}_{date}.json（由
+  // tools/run_framework_report.py 生成；本函数只读，不触发任何计算）。
+  let FW_SEQ = 0;   // 防竞态：快速切股票时只渲染最后一次请求
+  const FW_FRAME_LABEL = { institution: '机构定价', manipulator: '控盘/题材票', hybrid: '混合（机构+控盘）' };
+  const FW_REGIME_LABEL = { sentiment: '情绪接管', normal: '常态' };
+  const FW_LEVEL_LABEL = { high: '高', mid: '中', low: '低' };
+  const FW_KIND_LABEL = { institutional: '机构', industry: '产业资本', private: '私募',
+    controller: '控盘方', individual: '自然人', excluded: '排除' };
+
+  function fwLevelCls(level) {
+    return level === 'high' ? 'fw-hi' : (level === 'mid' ? 'fw-mid' : 'fw-lo');
+  }
+
+  function fwHtml(d) {
+    const c = d.framework.conclusion, t = d.framework.trace, r = d.risk;
+    const inp = d.input || {};
+    const q = inp.quote || {};
+    const date = d.trace_date || '';
+    const tags = (c.hype_tags || []).map(x => `<span class="fw-tag">${he(x)}</span>`).join('');
+
+    // 股东明细：名称 / 持股% / 命中关键词 / 理由（分类）
+    const shRows = (t.shareholder_detail || []).map(h =>
+      `<tr><td>${he(h.name)}</td><td class="num">${he(h.pct)}</td>`
+      + `<td>${he(h.keyword || '—')}</td><td>${he(FW_KIND_LABEL[h.kind] || h.kind || '—')}</td></tr>`).join('');
+
+    // 评估维度：只保留维度 + 数值两列（用户确认的精简格式）
+    const m = t.shareholder_metrics || {};
+    const instPct = m.inst_ratio == null ? '—' : (m.inst_ratio * 100).toFixed(1) + '%';
+    const ctrlPct = m.controller_ratio == null ? '—' : (m.controller_ratio * 100).toFixed(1) + '%';
+    const capVal = q.circulating_market_cap != null ? Number(q.circulating_market_cap).toFixed(1) + '亿' : '—';
+    let peVal = q.pe_ratio != null ? String(q.pe_ratio) : '—';
+    if (t.valuation_anchor_invalid) peVal += '（估值锚失效）';
+    const cs = inp.chip_structure || {};
+    const chipVal = `获利盘 ${(inp.chip || {}).chipProfitRate != null ? he(inp.chip.chipProfitRate) + '%' : '—'}`
+      + `、集中度 ${(inp.chip || {}).chipConcentration90 != null ? he(inp.chip.chipConcentration90) : '—'}`
+      + (cs.vwap_ratio != null ? `、VWAP ${he(cs.structure || '')} ${he(cs.vwap_ratio)}` : '');
+    const dimRows = [
+      ['股东名册', `机构 ${instPct}、控盘方 ${ctrlPct}、公募 ${m.public_count != null ? m.public_count : '—'} 家`],
+      ['市值', capVal],
+      ['估值', `PE ${peVal}`],
+      ['筹码结构', chipVal],
+    ].map(([k, v]) => `<tr><td>${he(k)}</td><td>${v}</td></tr>`).join('');
+
+    // 上涨理由：异动解读原文（题材/关键词/催化）
+    const ev = t.hype_evidence || {};
+    const kw = (ev.keywords || []).map(x => `<span class="fw-tag">${he(x)}</span>`).join('');
+    const content = ev.content ? `<div class="fw-content">${he(ev.content)}</div>` : '<div class="fw-note">无同花顺异动解读</div>';
+    const qual = ev.profit_quality_flag ? `<div class="fw-note fw-warn">利润质量：${he(ev.profit_quality_flag)}</div>` : '';
+    const deny = ev.company_denial ? '<div class="fw-note fw-warn">公司自降温：已发异动/风险提示公告</div>' : '';
+    const hypeBlock = `<h4>③ 上涨理由</h4>`
+      + `<div class="fw-note">异动标签：${ev.tag ? he(ev.tag) : '—'}　题材：${tags || '—'}</div>`
+      + `<div class="fw-note">关键词：${kw || '—'}</div>${content}${qual}${deny}`;
+
+    // 风险提示：只保留信号 / 当前值 / 告警阈值 三列
+    const riskRows = (r.flags || []).map(f =>
+      `<tr><td class="${fwLevelCls(f['等级'])}">${he(f['信号'])}</td>`
+      + `<td>${he(f['当前值'])}</td><td>${he(f['告警阈值'])}</td></tr>`).join('');
+
+    return `<div class="fw-card">
+      <h4>结论层</h4>
+      <table class="fw-key">
+        <tr><td>定价框架</td><td>${he(FW_FRAME_LABEL[c.base_framework] || c.base_framework)}（${he(c.base_framework)}）· 综合得分 ${he(c.score)}</td></tr>
+        <tr><td>当前状态</td><td>${he(FW_REGIME_LABEL[c.current_regime] || c.current_regime)}（${he(c.current_regime)}）</td></tr>
+        <tr><td>上涨理由</td><td>${he(c.hype_reason || '')}</td></tr>
+        <tr><td>风险等级</td><td class="${fwLevelCls(r.risk_level)}">${he(FW_LEVEL_LABEL[r.risk_level] || r.risk_level)}（${he(r.risk_level)}）· 风险分 ${he(r.risk_score)}/100</td></tr>
+        <tr><td>一句话</td><td>${he(c.hype_flags && c.hype_flags.length ? c.hype_flags.join('；') : '—')}</td></tr>
+      </table>
+      <div class="fw-note">评测日期 ${he(date)} · 数据来源：腾讯自选股 + 同花顺异动解读</div>
+
+      <h4>① 股东分类明细</h4>
+      <table><thead><tr><th>股东</th><th>持股%</th><th>命中关键词</th><th>分类</th></tr></thead>
+        <tbody>${shRows || '<tr><td colspan="4" class="fw-note">无股东数据</td></tr>'}</tbody></table>
+
+      <h4>② 评估维度</h4>
+      <table><thead><tr><th>维度</th><th>数值</th></tr></thead><tbody>${dimRows}</tbody></table>
+
+      ${hypeBlock}
+
+      <h4>④ 风险提示</h4>
+      <table><thead><tr><th>信号</th><th>当前值</th><th>告警阈值</th></tr></thead>
+        <tbody>${riskRows || '<tr><td colspan="3" class="fw-note">无触发风险信号</td></tr>'}</tbody></table>
+      <div class="fw-note fw-warn">以上为数据分析，不构成买卖建议。</div>
+    </div>`;
+  }
+
+  async function renderFrameworkPane(code, wantDate) {
+    const host = $('#frFrameworkPane');
+    if (!host || !code) return;
+    const seq = ++FW_SEQ;
+    host.innerHTML = '<div class="fw-card"><div class="loading">买点评测加载中<span class="dot">●</span></div></div>';
+    let d;
+    try {
+      // 这里绕开 api()：它强制取 .data，而 8000 旧进程此接口是裸返回，会拿到 undefined。
+      // 直接 fetch 自己解包，同时兼容「新：{code:0,data:{...}}」和「旧：裸 {...}」两种结构，
+      // 这样前端刷页面即可生效，不必重启生产后端。
+      const headers = {};
+      if (window.AStockAuth) Object.assign(headers, AStockAuth.authHeaders());
+      const q = wantDate ? ('?date=' + encodeURIComponent(wantDate)) : '';
+      const r = await fetch('/api/framework/' + encodeURIComponent(code) + q, {
+        cache: 'no-store', headers: Object.keys(headers).length ? headers : undefined,
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      d = (j && j.data) ? j.data : j;   // 兼容 data 包装 / 裸返回
+    } catch (e) {
+      if (FW_SEQ !== seq) return;
+      host.innerHTML = `<div class="fw-card"><div class="fw-empty">评测读取失败：${he(e.message)}</div></div>`;
+      return;
+    }
+    if (FW_SEQ !== seq) return;
+    if (d.exists) {
+      // 多日期倒序切换：dates 由后端从 index.json / 文件列出，最新在前
+      const dates = d.dates || (d.trace_date ? [d.trace_date] : []);
+      let strip = '';
+      if (dates.length > 1) {
+        strip = '<div class="fw-dates"><span class="fw-dates-label">评测日期</span>'
+          + dates.map(dt => `<button class="fw-date${dt === d.trace_date ? ' active' : ''}"`
+            + ` data-fwdate="${he(dt)}">${he(dt)}</button>`).join('') + '</div>';
+      }
+      host.innerHTML = strip + fwHtml(d);
+      host.querySelectorAll('.fw-date').forEach(b => b.addEventListener('click', () => {
+        renderFrameworkPane(code, b.dataset.fwdate);
+      }));
+    } else {
+      host.innerHTML = `<div class="fw-card"><div class="fw-empty">${he(code)} 今日未跑买点评测<br>
+         <span class="fw-note">评测由每日盘后批量生成；需要单只补跑可点下方按钮。</span></div>
+         <div style="margin-top:10px"><button class="fw-run" data-fwrun="${he(code)}">立即重跑评测</button></div></div>`;
+      const btn = host.querySelector('[data-fwrun]');
+      if (btn) btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = '评测中…';
+        try {
+          const headers = window.AStockAuth ? AStockAuth.authHeaders() : {};
+          const r = await fetch('/api/framework/scan?source=all&codes=' + encodeURIComponent(code),
+            { method: 'POST', headers });
+          const j = await r.json();
+          if (!r.ok || (j.code !== 0 && !j.data)) throw new Error((j.detail || '评测失败'));
+          renderFrameworkPane(code);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = '立即重跑评测';
+          toast('评测失败：' + e.message);
+        }
+      });
+    }
+    fitListHeights();
+  }
+
+  // 右栏 tab 切换：关键点图 / 买点评测
+  function setFocusRightTab(tab) {
+    S.frTab = tab;
+    $$('#focusRightTabs button').forEach(b => b.classList.toggle('active', b.dataset.fr === tab));
+    const chartPane = $('#frChartPane'), fwPane = $('#frFrameworkPane');
+    if (chartPane) chartPane.hidden = tab !== 'chart';
+    if (fwPane) fwPane.hidden = tab !== 'framework';
+    if (tab === 'chart') {
+      // 隐藏期间 ECharts 未感知尺寸，切回来主动 resize
+      setTimeout(() => { const inst = S.chartsInst && S.chartsInst.focusChart; if (inst) { try { inst.resize(); } catch (e) {} } }, 30);
+    } else if (S.focusCode) {
+      renderFrameworkPane(S.focusCode);
+    }
+    setTimeout(fitListHeights, 30);
+  }
+
+  $$('#focusRightTabs button').forEach(b => b.addEventListener('click', () => setFocusRightTab(b.dataset.fr)));
+
+  // ================= 异动页右栏 · 买点评测（复用关注页 fwHtml 渲染） =================
+  let MVFW_SEQ = 0;
+  async function renderMvFrameworkPane(code, wantDate) {
+    const host = $('#mvFrameworkPane');
+    if (!host || !code) return;
+    const seq = ++MVFW_SEQ;
+    host.innerHTML = '<div class="fw-card"><div class="loading">买点评测加载中<span class="dot">●</span></div></div>';
+    let d;
+    try {
+      const headers = window.AStockAuth ? AStockAuth.authHeaders() : {};
+      const q = wantDate ? ('?date=' + encodeURIComponent(wantDate)) : '';
+      const r = await fetch('/api/framework/' + encodeURIComponent(code) + q, {
+        cache: 'no-store', headers: Object.keys(headers).length ? headers : undefined,
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      d = (j && j.data) ? j.data : j;
+    } catch (e) {
+      if (MVFW_SEQ !== seq) return;
+      host.innerHTML = `<div class="fw-card"><div class="fw-empty">评测读取失败：${he(e.message)}</div></div>`;
+      return;
+    }
+    if (MVFW_SEQ !== seq) return;
+    if (d.exists) {
+      const dates = d.dates || (d.trace_date ? [d.trace_date] : []);
+      const strip = dates.length > 1
+        ? '<div class="fw-dates"><span class="fw-dates-label">评测日期</span>'
+          + dates.map(dt => `<button class="fw-date${dt === d.trace_date ? ' active' : ''}"`
+            + ` data-fwdate="${he(dt)}">${he(dt)}</button>`).join('') + '</div>'
+        : '';
+      host.innerHTML = strip + fwHtml(d);
+      host.querySelectorAll('.fw-date').forEach(b => b.addEventListener('click', () => {
+        renderMvFrameworkPane(code, b.dataset.fwdate);
+      }));
+    } else {
+      host.innerHTML = `<div class="fw-card"><div class="fw-empty">${he(code)} 暂无买点评测<br>
+        <span class="fw-note">异动个股的评测由每日 15:58 盘后任务自动生成；也可手动重跑。</span></div>
+        <div style="margin-top:10px"><button class="fw-run" data-fwrun="${he(code)}">立即重跑评测</button></div></div>`;
+      const btn = host.querySelector('[data-fwrun]');
+      if (btn) btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = '评测中…';
+        try {
+          const headers = window.AStockAuth ? AStockAuth.authHeaders() : {};
+          const r = await fetch('/api/framework/scan?source=all&codes=' + encodeURIComponent(code),
+            { method: 'POST', headers });
+          const j = await r.json();
+          if (!r.ok) throw new Error((j.detail || '评测失败'));
+          renderMvFrameworkPane(code);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = '立即重跑评测';
+          toast('评测失败：' + e.message);
+        }
+      });
+    }
+    fitListHeights();
+  }
+
+  function setMvRightTab(tab) {
+    S.mvFrTab = tab;
+    $$('#mvRightTabs button').forEach(b => b.classList.toggle('active', b.dataset.mvfr === tab));
+    const chartPane = $('#mvChartPane'), fwPane = $('#mvFrameworkPane');
+    if (chartPane) chartPane.hidden = tab !== 'chart';
+    if (fwPane) fwPane.hidden = tab !== 'framework';
+    if (tab === 'chart') {
+      setTimeout(() => { const inst = S.chartsInst && S.chartsInst.mvChart; if (inst) { try { inst.resize(); } catch (e) {} } }, 30);
+    } else if (MVS.code) {
+      renderMvFrameworkPane(MVS.code);
+    }
+    setTimeout(fitListHeights, 30);
+  }
+  $$('#mvRightTabs button').forEach(b => b.addEventListener('click', () => setMvRightTab(b.dataset.mvfr)));
+
   // ================= 异动 =================
   const MVS = { loaded: false, dates: [], data: null, tag: '全部', stage: 'all', date: null, code: null, detailShown: false,
     sort: 'vol_ratio', order: 'desc',
@@ -9092,6 +9382,8 @@
     $('#mvInfo').innerHTML = infoBasicCard(prof, h) + infoFinanceCard(prof) + infoReportCard(prof);
     renderStockNews(r.code, 'mvStockNews');
     setAiContext(r, 'stock');                 // 只更新全局 AI 上下文，点悬浮图标才取数
+    // 异动右栏停在「买点评测」时切股票 → 跟着刷新评测
+    if (S.mvFrTab === 'framework') renderMvFrameworkPane(r.code);
     fitListHeights();
   }
 

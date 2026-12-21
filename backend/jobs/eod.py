@@ -254,6 +254,16 @@ def main(argv=None) -> int:
     else:
         run([sys.executable, "-m", "jobs.build_focus_pool"], fh, "⑦ 汇总全市场关注池")
 
+    # ⑦b 买点评测：紧跟 ⑦ 关注池，对当天出现买点的股票自动跑「定价框架 + 风险」评测。
+    #     评测结果落 data/reports/framework_traces/{code}_{date}.json，带评测日期，
+    #     同一只股票多天结果按日期倒序留档，供关注页「买点评测」tab 查历史。
+    #     单只失败只记日志、不中断 EOD；异动模块的评测由 screener 任务之后单独触发。
+    if skip_fetch:
+        log("○ 跳过买点评测（--skip-fetch 离线模式）", fh)
+    else:
+        run([sys.executable, "-m", "jobs.build_framework_eval", "--source", "focus"],
+            fh, "⑦b 买点评测（关注池买点股 · 定价框架+风险）")
+
     # ⑧ 持仓每日盈亏：读 ② 刚产出的收盘快照，把今天的「当日盈亏 / 累计盈亏」
     #    落一条到 data/portfolio/pnl_daily.json，供持仓页看连续每日盈亏。
     #    一天一条、同日重跑覆盖；不依赖 ⑥⑦，也不需要联网。
