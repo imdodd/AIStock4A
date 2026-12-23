@@ -15,6 +15,17 @@
     var __t = localStorage.getItem('astock_theme');
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
   } catch (e) {}
+  // 宽度兜底：服务端按 UA 分流后，若代理改写了 UA 头导致移动端没识别到，
+  // 前端用真实 navigator.userAgent + 窄屏补跳一次；?view=desktop / Cookie 不跳。
+  (function(){
+    try {
+      var q = new URLSearchParams(location.search).get('view');
+      var ck = (document.cookie.match(/(?:^|;\s*)astock_view=([^;]+)/) || [])[1] || '';
+      if (q === 'desktop' || ck === 'desktop') return;
+      if (window.innerWidth <= 768 && /Mobi|Android|iPhone|iPod|MicroMessenger/i.test(navigator.userAgent))
+        location.replace('/?view=mobile');
+    } catch (e) {}
+  })();
 </script>
 <style>
   :root{
@@ -2230,6 +2241,9 @@
       </a>
       <a class="cfg-item" data-page="ops.html" href="/static/ops.html">
         <span class="cfg-ico">▤</span><span class="cfg-tx"><b>运行监控</b><small>实例状态、数据目录与每日差分</small></span><span class="cfg-arrow">›</span>
+      </a>
+      <a class="cfg-item" id="cfgMobilePreview" href="/?view=mobile">
+        <span class="cfg-ico">▣</span><span class="cfg-tx"><b>手机预览</b><small>切换到移动端视图 · 可随时切回桌面版</small></span><span class="cfg-arrow">›</span>
       </a>
       <div class="cfg-item cfg-theme" id="cfgThemeRow">
         <span class="cfg-ico">◐</span><span class="cfg-tx"><b>界面风格</b><small id="cfgThemeHint">当前：深色 · 点击切换</small></span>

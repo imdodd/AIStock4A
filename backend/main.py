@@ -2223,14 +2223,29 @@ def ai_chat(code: str, body: ChatIn):
 
 
 @app.get("/")
-def index():
-    p = os.path.join(FRONTEND, "index.html")
+def index(request: Request):
+    """按 UA / Cookie / 参数选择桌面端或移动端首页。
+
+    手机访问 https://www.aistock4a.online/ 直接返回 frontend/mobile.html，
+    地址栏保持根路径、无 302 闪烁；?view=desktop|mobile 与 Cookie
+    astock_view=desktop|mobile 可手动覆盖（查询参数优先），满足
+    「手机想看完整大屏」与「桌面预览手机视图」。
+    """
+    ua = (request.headers.get("user-agent") or "").lower()
+    view = request.query_params.get("view") or request.cookies.get("astock_view") or ""
+    mobile_ua = any(k in ua for k in ("mobile", "android", "iphone", "ipod", "micromessenger"))
+    want_mobile = (view == "mobile") or (view != "desktop" and mobile_ua)
+    fname = "mobile.html" if want_mobile else "index.html"
+    p = os.path.join(FRONTEND, fname)
+    if not os.path.exists(p):
+        p = os.path.join(FRONTEND, "index.html")   # 移动端文件未部署时降级，避免白屏
     if not os.path.exists(p):
         return JSONResponse({"code": 404, "message": "frontend/index.html 不存在"}, status_code=404)
-    # 页面迭代频繁：禁用缓存，确保浏览器每次都拿最新 HTML/JS，
-    # 避免旧脚本 + 新接口/新数据结构组合导致的"图表空白"类问题。
+    # 页面迭代频繁：禁用缓存，确保浏览器每次都拿最新 HTML/JS；
+    # Vary 防止将来挂 CDN/反代时把桌面版缓存发给手机。
     return FileResponse(p, media_type="text/html; charset=utf-8",
-                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate",
+                                 "Vary": "User-Agent, Cookie"})
 
 
 if os.path.isdir(FRONTEND):
