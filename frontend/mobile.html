@@ -106,6 +106,7 @@ input:focus{border-color:var(--accent)}
 .tag-up{color:var(--up);border-color:var(--up)}
 .tag-down{color:var(--down);border-color:var(--down)}
 .tag-stage{color:var(--softblue);border-color:var(--softblue)}
+.tag-board{color:var(--text);border-color:rgba(138,182,255,.32);background:var(--panel2);opacity:.92}
 .empty{color:var(--muted);text-align:center;padding:26px 10px}
 .loading{color:var(--muted);text-align:center;padding:22px 0}
 .bar{height:7px;border-radius:4px;background:var(--panel2);overflow:hidden;margin-top:5px}
@@ -259,11 +260,38 @@ function chipsHtml(items, cur, attr){
     '<button class="m-chip' + (String(cur) === String(k) ? ' on' : '') + '" ' + attr + '="' + he(k) + '">' + he(label) + '</button>'
   ).join('') + '</div>';
 }
+// 所属板块按代码前缀判定（与桌面端口径一致）
+const BOARD_ORDER = ['上证', '深综', '创业', '科创', '北交', '其他'];
+function boardOf(code){
+  const c = String(code || '').toLowerCase();
+  if (c.startsWith('bj')) return '北交';
+  if (c.startsWith('sh')) {
+    if (/^sh68[89]/.test(c)) return '科创';
+    if (/^sh(60|900)/.test(c)) return '上证';
+    return '其他';
+  }
+  if (c.startsWith('sz')) {
+    if (/^sz30[01]/.test(c)) return '创业';
+    if (/^sz(00|200)/.test(c)) return '深综';
+    return '其他';
+  }
+  return '其他';
+}
+function boardTag(code){
+  return '<span class="tag tag-board">' + he(boardOf(code)) + '</span>';
+}
+function boardChips(items, cur, attr){
+  const cnt = {};
+  (items || []).forEach(x => { const b = boardOf(x.code); cnt[b] = (cnt[b] || 0) + 1; });
+  return chipsHtml([['all','全部板块']].concat(
+    BOARD_ORDER.filter(b => cnt[b]).map(b => [b, b + '(' + cnt[b] + ')'])
+  ), cur, attr);
+}
 
 const M = {
   tab:'market', stack:[], code:null, ctx:null, detailTab:'chart', detailSeq:0,
-  focus:{type:'all', sort:'date', data:null},
-  moves:{date:'', tag:'全部', stage:'all', dates:[], data:null},
+  focus:{type:'all', board:'all', sort:'date', data:null},
+  moves:{date:'', tag:'全部', stage:'all', board:'all', dates:[], data:null},
   sector:{stage:'all', sort:'chg', data:null, memberCounts:{}},
   members:{code:null, data:null},
   fwDate:'', fwDim:'all_yoy', finDim:'all_yoy', charts:{}, chartCache:{code:null, data:null}
@@ -378,8 +406,8 @@ function paintMembers(){
     + badge(d.sector_stage, d.sector_sub) + '</div>';
   host.innerHTML = head + '<div class="m-list">' + (rows.length ? rows.map(r =>
     '<div class="m-item" data-code="' + he(r.code) + '">'
-    + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
-    + sigTag(r.sig) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
+    +     '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+    + boardTag(r.code) + sigTag(r.sig) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
     + '<div class="m-item-mid"><span class="num price ' + upCls(r.chg) + '">' + fmt(r.close) + ' ' + pct(r.chg) + '</span>'
     + '<span class="num mut">RS60 ' + fmt(r.rs60,1) + '</span></div>'
     + '<div class="m-item-sub"><span>关键点 ' + fmt(r.pivot) + '</span><span>止损 ' + fmt(r.stop) + '</span>'
@@ -406,7 +434,9 @@ function paintFocus(){
   const host = $('#p-focus'), cfg = M.focus;
   const buys = (cfg.data || []).filter(x => x.type === 'buy').length;
   const sells = (cfg.data || []).filter(x => x.type === 'sell').length;
-  let rows = (cfg.data || []).filter(x => cfg.type === 'all' || x.type === cfg.type);
+  let rows = (cfg.data || []).filter(x =>
+    (cfg.type === 'all' || x.type === cfg.type)
+    && (cfg.board === 'all' || boardOf(x.code) === cfg.board));
   const sorters = {
     date: (a,b) => String(b.date||'').localeCompare(String(a.date||'')),
     quality: (a,b) => (Number(b.quality)||0) - (Number(a.quality)||0),
@@ -416,12 +446,13 @@ function paintFocus(){
   rows = rows.slice().sort(sorters[cfg.sort] || sorters.date);
   host.innerHTML = '<div class="m-card"><h3>买卖点信号 <small>买点 ' + buys + ' / 卖点 ' + sells + '</small></h3>'
     + chipsHtml([['all','全部'],['buy','买点'],['sell','卖点']], cfg.type, 'data-ft')
+    + boardChips(cfg.data, cfg.board, 'data-fb')
     + chipsHtml([['date','按日期'],['quality','按质量分'],['rs60','按 RS60'],['chg','按涨跌']], cfg.sort, 'data-fs')
     + '</div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
       + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
-      + sigTag(r.type) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
+      + boardTag(r.code) + sigTag(r.type) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
       + '<div class="m-item-mid"><span class="num price ' + upCls(r.chg) + '">' + fmt(r.close != null ? r.close : r.price)
       + ' <small>' + pct(r.chg) + '</small></span>'
       + (r.type === 'buy' ? '<span>质量 <b>' + he(r.quality) + '</b>（' + he(r.grade) + '档）</span>' : '<span class="mut">跌破 60 日低点</span>')
@@ -430,6 +461,7 @@ function paintFocus(){
       + '<span>止损 ' + fmt(r.stop) + '</span><span>量比 ' + fmt(r.vol_ratio) + '</span></div></div>'
     ).join('') : '<div class="empty">该筛选下暂无信号</div>') + '</div>';
   host.querySelectorAll('[data-ft]').forEach(b => b.onclick = () => { cfg.type = b.dataset.ft; paintFocus(); });
+  host.querySelectorAll('[data-fb]').forEach(b => b.onclick = () => { cfg.board = b.dataset.fb; paintFocus(); });
   host.querySelectorAll('[data-fs]').forEach(b => b.onclick = () => { cfg.sort = b.dataset.fs; paintFocus(); });
   host.querySelectorAll('[data-code]').forEach(el => el.onclick = () => {
     const r = rows.find(x => x.code === el.dataset.code);
@@ -457,17 +489,19 @@ function paintMoves(){
   const dates = chipsHtml(cfg.dates.map(x => [x, x]), cfg.date, 'data-md');
   const tags = chipsHtml([['全部','全部'],['放量上攻','上攻'],['放量下跌','下跌'],['高位放量滞涨','滞涨'],['涨停','涨停']], cfg.tag, 'data-mt');
   const stages = chipsHtml([['all','全部阶段'],['1','S1'],['2','S2'],['3','S3'],['4','S4']], cfg.stage, 'data-ms');
-  let rows = all.filter(r => {
+  const tagBase = all.filter(r => cfg.tag === '涨停'
+    ? (r.extra || []).includes('涨停') : (cfg.tag === '全部' || r.tag === cfg.tag));
+  let rows = tagBase.filter(r => {
     if (cfg.stage !== 'all' && String(r.stage) !== cfg.stage) return false;
-    if (cfg.tag === '涨停') return (r.extra || []).includes('涨停');
-    if (cfg.tag !== '全部' && r.tag !== cfg.tag) return false;
+    if (cfg.board !== 'all' && boardOf(r.code) !== cfg.board) return false;
     return true;
   });
   host.innerHTML = '<div class="m-card"><h3>量能异动 <small>' + he(d.scanned_at || d.date || '') + ' · ' + all.length + ' 只</small></h3>'
-    + dates + tags + stages + '</div>'
+    + dates + tags + stages + boardChips(tagBase, cfg.board, 'data-mb') + '</div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
       + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+      + boardTag(r.code)
       + '<span class="tag ' + (r.tag === '放量下跌' ? 'tag-down' : 'tag-up') + '">' + he(r.tag || '') + '</span>'
       + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
       + '<div class="m-item-mid"><span class="num price ' + upCls(r.chg) + '">' + fmt(r.price) + ' ' + pct(r.chg) + '</span>'
@@ -484,6 +518,7 @@ function paintMoves(){
   });
   host.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { cfg.tag = b.dataset.mt; paintMoves(); });
   host.querySelectorAll('[data-ms]').forEach(b => b.onclick = () => { cfg.stage = b.dataset.ms; paintMoves(); });
+  host.querySelectorAll('[data-mb]').forEach(b => b.onclick = () => { cfg.board = b.dataset.mb; paintMoves(); });
   host.querySelectorAll('[data-code]').forEach(el => el.onclick = () => {
     const r = rows.find(x => x.code === el.dataset.code);
     openStock(r.code, {sig:r.sig, sub:r.sub, stage:r.stage});

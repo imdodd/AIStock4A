@@ -1347,6 +1347,10 @@
   .chips button.active{color:#fff;border-color:rgba(77,141,255,.6);background:rgba(77,141,255,.15)}
   .chips .flabel{font-size:11px;color:var(--muted);align-self:center;margin:0 2px 0 8px;white-space:nowrap}
   .chips .flabel:first-child{margin-left:0}
+  /* 所属板块小标签：上证 / 深综 / 创业 / 科创 / 北交 */
+  .board-tag{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;font-size:10px;line-height:16px;
+    border:1px solid rgba(138,182,255,.38);color:var(--softblue);background:rgba(138,182,255,.08);
+    vertical-align:1px;white-space:nowrap;font-weight:400}
   .transitions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
   .transition{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
   .transition.hl{border-color:rgba(231,76,60,.6);background:rgba(231,76,60,.08)}
@@ -3255,7 +3259,7 @@
     calBucket: null,               // 月视角选中的月份 YYYY-MM / 年视角选中的年份 YYYY
     privacy: false,                // 持仓隐私遮罩：名称/代码换成「标的A…」，截图分享不掉底牌
     sectorFilter: 'all', subFilter: 'all', sectorSort: 'changed', sectorOrder: 'desc',   // 行业列表默认按切换日倒序（最近切换的排最前）
-    signalFilter: 'all', signalGrade: '', signalSub: '',
+    signalFilter: 'all', signalGrade: '', signalSub: '', signalBoard: '',
     signalSort: 'date', signalOrder: 'desc',    // 关注信号默认按触发日倒排（最新信号在前）；点表头可改
     sectorCode: null, focusCode: null, holdingCode: null,
     frTab: 'chart',                 // 关注页右栏：chart 关键点图 / framework 买点评测
@@ -3266,7 +3270,7 @@
     sfdFilter: 'all', sfdSort: 'main', sfdOrder: 'desc', sfdLocalCache: {}, sfdToken: 0,
     // 行业下钻：focusSector 非空时关注页进入「行业视图」
     focusSector: null, sectorMembers: null, memberIndex: {},
-    memberStage: 'all', memberSub: '', memberSort: 'rs60', memberOrder: 'desc',
+    memberStage: 'all', memberSub: '', memberBoard: '', memberSort: 'rs60', memberOrder: 'desc',
     charts: new Map(), chartsInst: {},
     // 跟踪时间轴（横向矩阵）：tlxN=显示最近 N 期（0=全部），tlxFilter=all|abn
     tlxN: 8, tlxFilter: 'all',
@@ -5157,6 +5161,32 @@
 
   // 细分态展示顺序：S2 家族优先（买点主要来源），其次阶段临界与下跌态
   const SUB_ORDER = ['S2标准', 'S2发展', 'S2突破', 'S2尝试', 'S2回调', 'S1末', 'S1末临界', 'S1', 'S3', 'S4'];
+  // 所属板块按代码前缀判定（与移动端口径一致），不依赖后端新增字段：
+  // sh600/601/603/605 → 上证；sz000/001/002/003 → 深综；sz300/301 → 创业；
+  // sh688/689 → 科创；bj → 北交；其余 → 其他。
+  const BOARD_ORDER = ['上证', '深综', '创业', '科创', '北交', '其他'];
+  function boardOf(code) {
+    const c = String(code || '').toLowerCase();
+    if (c.startsWith('bj')) return '北交';
+    if (c.startsWith('sh')) {
+      if (/^sh68[89]/.test(c)) return '科创';
+      if (/^sh(60|900)/.test(c)) return '上证';
+      return '其他';
+    }
+    if (c.startsWith('sz')) {
+      if (/^sz30[01]/.test(c)) return '创业';
+      if (/^sz(00|200)/.test(c)) return '深综';
+      return '其他';
+    }
+    return '其他';
+  }
+  const boardTag = code => `<span class="board-tag" title="所属板块：${boardOf(code)}">${boardOf(code)}</span>`;
+  // 只列当前数据里真实出现的板块，避免点了没结果的死按钮；按 BOARD_ORDER 排序
+  function presentBoards(items) {
+    const cnt = {};
+    (items || []).forEach(x => { const b = boardOf(x.code); cnt[b] = (cnt[b] || 0) + 1; });
+    return BOARD_ORDER.filter(b => cnt[b]).map(b => [b, cnt[b]]);
+  }
 
   // ================= 关注模块表头排序 =================
   // 两张股票列表（关注信号 / 行业成分股）共用一个比较器：
@@ -5300,7 +5330,8 @@
     const passed = S.signals.filter(s =>
       (S.signalFilter === 'all' || s.type === S.signalFilter)
       && (!S.signalGrade || s.grade === S.signalGrade)
-      && (!S.signalSub || s.sub === S.signalSub));
+      && (!S.signalSub || s.sub === S.signalSub)
+      && (!S.signalBoard || boardOf(s.code) === S.signalBoard));
     // 每只股票的全量历史（不受当前筛选影响，角标数字才稳定）
     const histByCode = {};
     S.signals.forEach(s => { (histByCode[s.code] = histByCode[s.code] || []).push(s); });
@@ -5352,12 +5383,17 @@
       + `<div class="chips"><span class="flabel">细分态</span>`
       + chip('全部', 'data-sub', '', !S.signalSub)
       + presentSubs.map(x => chip(x, 'data-sub', x, S.signalSub === x)).join('')
+      + `</div>`
+      + `<div class="chips"><span class="flabel">板块</span>`
+      + chip('全部', 'data-board', '', !S.signalBoard)
+      + presentBoards(S.signals).map(([b, n]) => chip(`${b}（${n}）`, 'data-board', b, S.signalBoard === b)).join('')
       + `</div>`;
 
     $$('#signalFilter button').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.type) S.signalFilter = b.dataset.type;
       if (b.dataset.grade !== undefined) S.signalGrade = b.dataset.grade;
       if (b.dataset.sub !== undefined) S.signalSub = b.dataset.sub;
+      if (b.dataset.board !== undefined) S.signalBoard = b.dataset.board;
       S.focusPin = false;               // 用户动了筛选 → 选中跟随列表第一行
       renderFocusTab(true);
     }));
@@ -5382,7 +5418,7 @@
       return `
       <tr data-code="${s.code}" data-date="${s.date}" class="${s.code === S.focusCode ? 'selected' : ''}">
         <td class="num">${s.code}</td>
-        <td>${s.name}${s.n_sig > 1 ? `<span class="sigcnt" title="历史共触发 ${s.n_sig} 次：${(s.sig_dates || []).join(' / ')}">×${s.n_sig}</span>` : ''}</td>
+        <td>${s.name}${boardTag(s.code)}${s.n_sig > 1 ? `<span class="sigcnt" title="历史共触发 ${s.n_sig} 次：${(s.sig_dates || []).join(' / ')}">×${s.n_sig}</span>` : ''}</td>
         <td>${s.type === 'buy' ? '<span class="tag-buy">买点</span>' : '<span class="tag-sell">卖点</span>'}</td>
         <td>${badge(s.stage, s.sub)}</td>
         <td class="num">${s.date}${s.n_sig > 1 ? `<br/><span style="font-size:10px;color:var(--muted)">最早 ${(s.sig_dates || []).slice(-1)[0] || '—'}</span>` : ''}</td>
@@ -5419,7 +5455,7 @@
     S.sectorMembers = null;
     S.focusCode = null;
     S.memberStage = sec && sec.stage ? String(sec.stage) : 'all';   // 默认筛该行业当前阶段
-    S.memberSub = '';
+    S.memberSub = ''; S.memberBoard = '';
     S.memberSort = 'rs60'; S.memberOrder = 'desc';
     switchTab('focus');
   }
@@ -5508,6 +5544,10 @@
       + chip('全部', 'data-msub', '', !S.memberSub)
       + SUB_ORDER.filter(x => subCount[x]).map(x => chip(`${x}（${subCount[x]}）`, 'data-msub', x, S.memberSub === x)).join('')
       + `</div>`
+      + `<div class="chips"><span class="flabel">板块</span>`
+      + chip('全部', 'data-mboard', '', !S.memberBoard)
+      + presentBoards(d.members).map(([b, n]) => chip(`${b}（${n}）`, 'data-mboard', b, S.memberBoard === b)).join('')
+      + `</div>`
       + `<div class="chips"><span class="flabel">排序</span>`
       + [['rs60', 'RS60'], ['chg', '涨跌幅'], ['dev250', '距年线'], ['stage', '阶段']]
         .map(([k, t]) => chip(t, 'data-msort', k, S.memberSort === k && S.memberOrder === 'desc')).join('')
@@ -5518,6 +5558,7 @@
     $$('#memberFilter button').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.stage !== undefined) S.memberStage = b.dataset.stage;
       if (b.dataset.msub !== undefined) S.memberSub = b.dataset.msub;
+      if (b.dataset.mboard !== undefined) S.memberBoard = b.dataset.mboard;
       if (b.dataset.msort !== undefined) { S.memberSort = b.dataset.msort; S.memberOrder = 'desc'; }
       renderMemberView();
     }));
@@ -5525,7 +5566,8 @@
     // ---- 列表 ----
     let rows = (d.members || []).filter(m =>
       (S.memberStage === 'all' || String(m.stage) === S.memberStage)
-      && (!S.memberSub || m.sub === S.memberSub));
+      && (!S.memberSub || m.sub === S.memberSub)
+      && (!S.memberBoard || boardOf(m.code) === S.memberBoard));
     // 表头排序 / 快捷 chips 共用同一状态：数值降序、文本升序，缺值沉底
     rows = focusSorted(rows, S.memberSort, S.memberOrder);
     // 当前选中的股票若被筛掉，自动落到第一条，避免右侧图和列表对不上
@@ -5537,7 +5579,7 @@
       $('#memberTable').innerHTML = rows.map(m => `
         <tr data-code="${m.code}" class="${m.code === S.focusCode ? 'selected' : ''}">
           <td class="num">${m.code}</td>
-          <td>${m.name}</td>
+          <td>${m.name}${boardTag(m.code)}</td>
           <td>${badge(m.stage, m.sub, m.sub_confirmed)}</td>
           <td>${m.sub}</td>
           <td class="num ${upDown(m.rs60)}">${fmt(m.rs60, 1)}</td>
@@ -9203,12 +9245,12 @@
   $$('#mvRightTabs button').forEach(b => b.addEventListener('click', () => setMvRightTab(b.dataset.mvfr)));
 
   // ================= 异动 =================
-  const MVS = { loaded: false, dates: [], data: null, tag: '全部', stage: 'all', date: null, code: null, detailShown: false,
+  const MVS = { loaded: false, dates: [], data: null, tag: '全部', stage: 'all', board: 'all', date: null, code: null, detailShown: false,
     sort: 'vol_ratio', order: 'desc',
     // 行业异动视角
     view: 'stock', ind: null, indName: '', iDir: 'all', iStage: 'all',
     indSort: 'n', indOrder: 'desc' };
-  const MV_TITLE_STOCK = '量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段筛选 · 点「涨幅/量比/换手/RS60」表头排序 · 点行查看详情</span>';
+  const MV_TITLE_STOCK = '量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段/所属板块筛选 · 点「涨幅/量比/换手/RS60」表头排序 · 点行查看详情</span>';
 
   async function renderMovesTab(force) {
     if (MVS.loaded && !force) { renderMvTable(); return; }
@@ -9265,22 +9307,30 @@
       return;
     }
     const TAGS = ['全部', '放量上攻', '放量下跌', '高位放量滞涨', '涨停'];
+    const tagBase = MVS.data ? MVS.data.items.filter(x => MVS.tag === '涨停'
+      ? (x.extra || []).includes('涨停') : (MVS.tag === '全部' || x.tag === MVS.tag)) : [];
     $('#mvTagFilter').innerHTML =
       `<div class="chips">` + TAGS.map(t => `<button class="chip ${t === MVS.tag ? 'active' : ''}" data-t="${t}">${t}</button>`).join('') + `</div>`
       + `<div class="chips"><span class="flabel">阶段</span>`
       + ['all', '1', '2', '3', '4'].map(k => {
-        const n = MVS.data ? MVS.data.items.filter(x => MVS.tag === '全部' || MVS.tag === '涨停'
-          ? (MVS.tag === '涨停' ? (x.extra || []).includes('涨停') : true) && x.stage === +k
-          : x.tag === MVS.tag && x.stage === +k).length : 0;
+        const n = k === 'all' ? tagBase.length : tagBase.filter(x => x.stage === +k).length;
         const label = k === 'all' ? '全部' : `S${k}`;
         const color = k === 'all' ? '' : `color:${stageCss(k)}`;
         return `<button data-stage="${k}" class="${String(MVS.stage) === k ? 'active' : ''}" style="${color}">${label}${k !== 'all' && n ? `(${n})` : ''}</button>`;
-      }).join('') + `</div>`;
+      }).join('') + `</div>`
+      + `<div class="chips"><span class="flabel">板块</span>`
+      + `<button data-mvboard="all" class="${MVS.board === 'all' ? 'active' : ''}">全部</button>`
+      + presentBoards(tagBase).map(([b, n]) =>
+          `<button data-mvboard="${b}" class="${MVS.board === b ? 'active' : ''}">${b}（${n}）</button>`).join('')
+      + `</div>`;
     $$('#mvTagFilter .chip[data-t]').forEach(b => b.onclick = () => {
       MVS.tag = b.dataset.t; renderMvChips(); renderMvTable();
     });
     $$('#mvTagFilter button[data-stage]').forEach(b => b.onclick = () => {
       MVS.stage = b.dataset.stage; renderMvChips(); renderMvTable();
+    });
+    $$('#mvTagFilter button[data-mvboard]').forEach(b => b.onclick = () => {
+      MVS.board = b.dataset.mvboard; renderMvChips(); renderMvTable();
     });
   }
 
@@ -9339,6 +9389,7 @@
     let rows = MVS.data.items.filter(r => {
       if (MVS.ind && r.ind_pt !== MVS.ind) return false;
       if (MVS.stage !== 'all' && String(r.stage) !== MVS.stage) return false;
+      if (MVS.board !== 'all' && boardOf(r.code) !== MVS.board) return false;
       if (MVS.tag === '涨停') return (r.extra || []).includes('涨停');
       if (MVS.tag !== '全部') return r.tag === MVS.tag;
       return true;
@@ -9364,7 +9415,7 @@
       showMoveDetail(rows[0]);
     }
     $('#mvTable').innerHTML = rows.map(r => `<tr data-code="${r.code}" class="${r.code === MVS.code ? 'selected' : ''}">
-      <td class="num">${r.code}</td><td>${r.name}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
+      <td class="num">${r.code}</td><td>${r.name}${boardTag(r.code)}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
       <td class="num">${fmt(r.price)}</td>
       <td class="num ${upDown(r.chg)}">${pct(r.chg)}</td>
       <td class="num" style="color:${(r.vol_ratio || 0) >= 3 ? 'var(--up)' : 'var(--text)'};font-weight:600">${fmt(r.vol_ratio)}</td>
