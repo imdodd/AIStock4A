@@ -1523,10 +1523,10 @@
   .kv:last-child{border-bottom:0}
   .kv span:first-child{color:var(--muted)}
   .kv b{font-weight:600}
-  /* 个股信息卡：四张卡全部占满整行，KV 多列横排避免拉长 */
+  /* 个股信息卡：四张卡全部占满整行，KV 一行 3 组避免拥挤 */
   .full-card{grid-column:1/-1}
-  .info-kvs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px 18px}
-  .info-kvs .kv{border-bottom:0}
+  .info-kvs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 24px}
+  .info-kvs .kv{border-bottom:0;gap:6px}
   @media(max-width:1200px){.info-kvs{grid-template-columns:repeat(2,1fr)}}
   /* 主营业务介绍：正文 + 构成/经营范围两栏 + 公司简介独占整行 */
   .biz-text{font-size:12px;line-height:1.8;color:var(--text);opacity:.88;white-space:pre-wrap}
