@@ -24,7 +24,7 @@ from datasource import nethttp
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(DATA_DIR, "profile")
 TTL = 24 * 3600
-SCHEMA = 2                     # 档案结构版本；加字段时 +1，旧缓存自动失效
+SCHEMA = 4                     # 档案结构版本；加字段时 +1，旧缓存自动失效（3: 扣非净利同比；4: 财务回溯 3 年）
 
 # F10 页面接口（免鉴权，实测 200）。注意 REPORT 用的是 datacenter 域名，
 # F10 用的是 emweb 域名，两者不能混。
@@ -99,15 +99,15 @@ def basic(code: str) -> dict:
 
 
 # ------------------------------------------------------------------ 财务摘要
-def finance(code: str, limit: int = 8) -> dict:
-    """最近若干报告期的主要财务指标 + 趋势判断"""
+def finance(code: str, limit: int = 16) -> dict:
+    """最近若干报告期的主要财务指标 + 趋势判断（默认回溯约 4 年，覆盖近 3 年季报）"""
     num = code[2:]
     suffix = "SH" if code.startswith("sh") else ("SZ" if code.startswith("sz") else "BJ")
     q = urllib.parse.urlencode({
         "reportName": "RPT_F10_FINANCE_MAINFINADATA",
         "columns": ("SECUCODE,SECURITY_NAME_ABBR,REPORT_DATE,REPORT_TYPE,REPORT_DATE_NAME,"
                     "EPSJB,BPS,TOTALOPERATEREVE,PARENTNETPROFIT,TOTALOPERATEREVETZ,"
-                    "PARENTNETPROFITTZ,KCFJCXSYJLR,ROEJQ,XSMLL,MGJYXJJE"),
+                    "PARENTNETPROFITTZ,KCFJCXSYJLR,KCFJCXSYJLRTZ,ROEJQ,XSMLL,MGJYXJJE"),
         "filter": f'(SECUCODE="{num}.{suffix}")',
         "pageNumber": 1, "pageSize": limit,
         "sortColumns": "REPORT_DATE", "sortTypes": -1,
@@ -125,6 +125,7 @@ def finance(code: str, limit: int = 8) -> dict:
             profit=(round(r["PARENTNETPROFIT"] / 1e8, 2) if r.get("PARENTNETPROFIT") else None),
             profit_yoy=_f(r.get("PARENTNETPROFITTZ")),
             deducted=(round(r["KCFJCXSYJLR"] / 1e8, 2) if r.get("KCFJCXSYJLR") else None),
+            deducted_yoy=_f(r.get("KCFJCXSYJLRTZ")),
             roe=_f(r.get("ROEJQ")),
             eps=_f(r.get("EPSJB")),
             bps=_f(r.get("BPS")),

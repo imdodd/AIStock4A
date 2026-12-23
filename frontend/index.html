@@ -1522,6 +1522,28 @@
   .kv:last-child{border-bottom:0}
   .kv span:first-child{color:var(--muted)}
   .kv b{font-weight:600}
+  /* 个股信息卡：四张卡全部占满整行，KV 多列横排避免拉长 */
+  .full-card{grid-column:1/-1}
+  .info-kvs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px 18px}
+  .info-kvs .kv{border-bottom:0}
+  @media(max-width:1200px){.info-kvs{grid-template-columns:repeat(2,1fr)}}
+  /* 主营业务介绍：正文 + 构成/经营范围两栏 + 公司简介独占整行 */
+  .biz-text{font-size:12px;line-height:1.8;color:var(--text);opacity:.88;white-space:pre-wrap}
+  .biz-subgrid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin-top:12px;
+    padding-top:10px;border-top:1px dashed var(--dashline)}
+  .biz-full{margin-top:12px;padding-top:10px;border-top:1px dashed var(--dashline)}
+  .biz-sub{font-size:11px;color:var(--muted);font-weight:600;margin-bottom:6px}
+  .biz-note{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.6}
+  .biz-scope{font-size:11.5px;line-height:1.7;opacity:.78}
+  @media(max-width:900px){.biz-subgrid{grid-template-columns:1fr}}
+  /* 基本面 3 年同比趋势图 */
+  .fin-chart-wrap{margin-top:10px;padding-top:10px;border-top:1px dashed var(--dashline)}
+  .fin-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+  .fin-tab{font-size:11px;padding:3px 10px;border-radius:6px;cursor:pointer;
+    border:1px solid var(--line);background:var(--panel);color:var(--muted);transition:.12s}
+  .fin-tab:hover{color:var(--text);border-color:var(--accent)}
+  .fin-tab.active{border-color:var(--accent);color:var(--accent);background:rgba(77,141,255,.12)}
+  .fin-chart{height:250px;width:100%}
   /* ---- AI 解读：顶部吸顶结论条 + 展开卡 ---- */
   /* 异动/持仓/擒龙的 AI 解读统一走右下角全局悬浮窗，模块内不再内嵌 */
   /* ---- 持仓盈亏汇总（今日 / 累计 / 每日历史）---- */
@@ -1851,6 +1873,9 @@
   .fin-table{width:100%;border-collapse:collapse;font-size:11px}  .fin-table th,.fin-table td{padding:3px 4px;text-align:right;border-bottom:1px solid var(--tdline)}
   .fin-table th{color:var(--muted);font-weight:400}
   .fin-table td:first-child,.fin-table th:first-child{text-align:left}
+  .rep-kvs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .rep-list{display:grid;grid-template-columns:repeat(2,1fr);gap:0 16px;margin-top:8px}
+  @media(max-width:900px){.rep-kvs,.rep-list{grid-template-columns:1fr}}
   .rep-item{padding:7px 0;border-bottom:1px dashed var(--dashline)}
   .rep-item:last-child{border-bottom:0}
   .rep-title{font-size:12px;color:var(--text);line-height:1.45}
@@ -7965,7 +7990,33 @@
       }
     }
     if (S.holdingCode !== h.code) return;        // 已经切到别的股票，别覆盖
-    $('#hdInfo').innerHTML = infoBasicCard(p, h) + infoFinanceCard(p) + infoReportCard(p);
+    mountInfoCards('#hdInfo', p, h);
+  }
+
+  // 主营业务介绍：从经营评述中取「主要业务 / 业务及产品」段全文，其次公司简介，最后经营范围
+  function bizIntro(p) {
+    const biz = p.business || {}, co = p.company || {};
+    const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+    const clip = (s, max) => {
+      if (s.length <= max) return s;
+      const cut = s.slice(0, max);
+      const stop = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('；'), cut.lastIndexOf(';'));
+      return stop >= max * 0.4 ? cut.slice(0, stop + 1) : cut + '…';
+    };
+    // 经营评述按「（一）（二）…」分段，优先命中业务描述段，避免取到战略/行业段
+    const segs = (clean(biz.review || '').match(/[（(][一二三四五六七八九十][)）][\s\S]*?(?=[（(][一二三四五六七八九十][)）]|$)/g) || []);
+    let pick = segs.find(s => /主要业务|主营业务|业务及产品|业务情况|主要产品|经营范围/.test(s.slice(0, 60)))
+      || segs[0] || '';
+    let txt = pick.replace(/^[（(][一二三四五六七八九十\d]+[)）]\s*/, '')
+                  .replace(/^(?:主要业务|主营业务|报告期业务及产品情况介绍|业务情况)\s*/, '').trim();
+    if (txt.length < 20) txt = '';
+    if (!txt) {
+      const org = clean(co.org_profile || '');
+      const m = org.match(/.{0,12}(?:从事(?:的)?主要业务|主营业务(?:为|是)|主要产品(?:为|是)).{0,600}/);
+      txt = m ? m[0].trim() : org;
+    }
+    if (!txt) txt = clean(co.business_scope || biz.scope || '');
+    return clip(txt, 1600);
   }
 
   function infoBasicCard(p, h) {
@@ -7973,7 +8024,8 @@
     const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     const posBar = b.pos52 === null || b.pos52 === undefined ? '—'
       : `<span title="52 周区间位置，0=最低 100=最高">${b.pos52}%</span>`;
-    return `<div class="icard"><h5>基本信息 <span class="cnt">${privacyAliasOf(h.code, h.name)}</span></h5>
+    return `<div class="icard full-card"><h5>基本信息 <span class="cnt">${privacyAliasOf(h.code, h.name)}</span></h5>
+      <div class="info-kvs">
       ${row('现价', `${fmt(b.price)} <span class="${upDown(b.chg_pct)}">${pct(b.chg_pct)}</span>`)}
       ${row('PE(TTM) / PB', `${fmt(b.pe_ttm)} / ${fmt(b.pb)}`)}
       ${row('总市值 / 流通', `${fmt(b.total_mktcap, 0)} 亿 / ${fmt(b.float_mktcap, 0)} 亿`)}
@@ -7982,30 +8034,82 @@
       ${row('股息率', b.dividend_yield ? `${fmt(b.dividend_yield)}%` : '—')}
       ${row('所属行业', `${(h.sector || '—')}`)}
       ${row('阶段', `${h.sub || '—'} · ${STAGE_NAME[h.stage] || '—'}`)}
+      </div>
     </div>`;
   }
 
-  function infoFinanceCard(p) {
+  // 主营业务独立整行卡片：业务介绍全文 + 主营构成明细 + 经营范围/公司简介
+  function infoBusinessCard(p) {
+    const biz = p.business || {}, co = p.company || {};
+    const intro = bizIntro(p);
+    const report = biz.latest_report || '';
+    const prods = (biz.latest_product || []).filter(x => x && x.name);
+    const regions = ((biz.periods || [])[0] || {}).region || [];
+    const scope = String(co.business_scope || biz.scope || '').replace(/\s+/g, ' ').trim();
+    const org = String(co.org_profile || '').replace(/\s+/g, ' ').trim();
+    if (!intro && !prods.length && !scope && !org) return '';
+    const rows = prods.map(x => `<tr>
+      <td>${he(x.name)}</td>
+      <td>${fmt(x.revenue_yi, 2)}</td>
+      <td>${fmt(x.ratio_pct, 1)}%</td>
+      <td>${fmt(x.gross_margin_pct, 1)}%</td>
+    </tr>`).join('');
+    const regionTxt = regions.filter(x => x && x.name)
+      .map(x => `${he(x.name)} ${fmt(x.ratio_pct, 1)}%`).join(' · ');
+    return `<div class="icard full-card"><h5>主营业务 <span class="cnt">${he(report || '业务简介')}</span></h5>
+      ${intro ? `<div class="biz-text">${he(intro)}</div>` : '<div class="empty">暂无业务描述</div>'}
+      <div class="biz-subgrid">
+        <div>
+          ${prods.length ? `<div class="biz-sub">主营构成 · 产品口径 ${he(report)}</div>
+            <table class="fin-table">
+              <thead><tr><th>产品 / 业务</th><th>营收(亿)</th><th>占比</th><th>毛利率</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>` : ''}
+          ${regionTxt ? `<div class="biz-note">地区构成：${regionTxt}</div>` : ''}
+        </div>
+        <div>
+          ${scope ? `<div class="biz-sub">经营范围</div><div class="biz-text biz-scope">${he(scope)}</div>` : ''}
+        </div>
+      </div>
+      ${org ? `<div class="biz-full"><div class="biz-sub">公司简介</div>
+        <div class="biz-text biz-scope">${he(org)}</div></div>` : ''}
+    </div>`;
+  }
+
+  function infoFinanceCard(p, hostId = 'hdInfo') {
     const f = p.finance || {};
-    const ps = (f.periods || []).slice(0, 4);
-    if (!ps.length) return '<div class="icard"><h5>基本面</h5><div class="empty">暂无财务数据</div></div>';
+    const ps = (f.periods || []).slice(0, 12);          // 近 3 年（12 个季报期）
+    if (!ps.length) return '<div class="icard full-card"><h5>基本面</h5><div class="empty">暂无财务数据</div></div>';
     const l = f.latest || ps[0];
     const trendTxt = f.revenue_trend
       ? `营收增速<b style="color:${f.revenue_trend === '加速' ? '#ff8b80' : f.revenue_trend === '减速' ? '#5fd99a' : 'var(--text)'}">${f.revenue_trend}</b>（环比 ${f.revenue_trend_diff > 0 ? '+' : ''}${fmt(f.revenue_trend_diff, 1)}pct）`
       : '';
     const rows = ps.map(x => `<tr>
-      <td>${(x.period || '').replace('2026', '')}</td>
+      <td>${he(x.period || '—')}</td>
       <td>${fmt(x.revenue, 2)}</td>
+      <td>${fmt(x.profit, 2)}</td>
+      <td>${fmt(x.deducted, 2)}</td>
       <td class="${upDown(x.revenue_yoy)}">${fmt(x.revenue_yoy, 1)}%</td>
       <td class="${upDown(x.profit_yoy)}">${fmt(x.profit_yoy, 1)}%</td>
+      <td class="${upDown(x.deducted_yoy)}">${fmt(x.deducted_yoy, 1)}%</td>
     </tr>`).join('');
-    return `<div class="icard"><h5>基本面 <span class="cnt">${l.period || '最新期'}</span></h5>
-      <div class="kv"><span>营收 / 同比</span><b>${fmt(l.revenue, 2)} 亿 <span class="${upDown(l.revenue_yoy)}">${fmt(l.revenue_yoy, 1)}%</span></b></div>
-      <div class="kv"><span>归母净利 / 同比</span><b>${fmt(l.profit, 2)} 亿 <span class="${upDown(l.profit_yoy)}">${fmt(l.profit_yoy, 1)}%</span></b></div>
-      <div class="kv"><span>毛利率 / ROE</span><b>${fmt(l.margin, 1)}% / ${fmt(l.roe, 1)}%</b></div>
-      <div class="kv"><span>EPS / 每股现金流</span><b>${fmt(l.eps)} / ${fmt(l.ocf_ps)}</b></div>
+    const dims = [['all_yoy', '同比总览'], ['rev_yoy', '营收同比'], ['profit_yoy', '净利同比'],
+                  ['deducted_yoy', '扣非同比'], ['amount', '金额规模']];
+    return `<div class="icard full-card"><h5>基本面 <span class="cnt">${he(l.period || '最新期')} · 近 ${ps.length} 期</span></h5>
+      <div class="info-kvs">
+        <div class="kv"><span>营收 / 同比</span><b>${fmt(l.revenue, 2)} 亿 <span class="${upDown(l.revenue_yoy)}">${fmt(l.revenue_yoy, 1)}%</span></b></div>
+        <div class="kv"><span>归母净利 / 同比</span><b>${fmt(l.profit, 2)} 亿 <span class="${upDown(l.profit_yoy)}">${fmt(l.profit_yoy, 1)}%</span></b></div>
+        <div class="kv"><span>扣非净利 / 同比</span><b>${fmt(l.deducted, 2)} 亿 <span class="${upDown(l.deducted_yoy)}">${fmt(l.deducted_yoy, 1)}%</span></b></div>
+        <div class="kv"><span>毛利率 / ROE</span><b>${fmt(l.margin, 1)}% / ${fmt(l.roe, 1)}%</b></div>
+        <div class="kv"><span>EPS / 每股现金流</span><b>${fmt(l.eps)} / ${fmt(l.ocf_ps)}</b></div>
+      </div>
+      <div class="fin-chart-wrap">
+        <div class="fin-tabs">${dims.map(([k, label], i) =>
+          `<button class="fin-tab${i === 0 ? ' active' : ''}" data-fin-dim="${k}">${label}</button>`).join('')}</div>
+        <div id="finChart_${he(hostId)}" class="chart fin-chart"></div>
+      </div>
       <table class="fin-table" style="margin-top:8px">
-        <thead><tr><th>报告期</th><th>营收(亿)</th><th>营收同比</th><th>净利同比</th></tr></thead>
+        <thead><tr><th>报告期</th><th>营收(亿)</th><th>归母净利(亿)</th><th>扣非净利(亿)</th><th>营收同比</th><th>净利同比</th><th>扣非同比</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6">${trendTxt || '—'}</div>
@@ -8019,11 +8123,13 @@
     // 链接只允许 http(s)（含协议相对 //），防 javascript: 伪协议
     const safeUrl = u => (typeof u === 'string' && /^(https?:\/\/|\/\/)/i.test(u.trim())) ? he(u.trim()) : '';
     const dist = r.rating_dist ? Object.entries(r.rating_dist).map(([k, v]) => `${he(String(k))} ${he(String(v))}`).join(' · ') : '—';
-    return `<div class="icard"><h5>券商研报 <span class="cnt">近 ${he(String(r.window_months || 6))} 个月 ${he(String(r.total || 0))} 篇</span></h5>
-      <div class="kv"><span>评级分布</span><b>${dist}</b></div>
-      <div class="kv"><span>一致 EPS(今年)</span><b>${fmt(r.eps_consensus)}</b></div>
-      <div class="kv"><span>目标价均值</span><b>${r.target_avg ? fmt(r.target_avg) + ` (${he(String(r.target_n))} 家)` : '研报未给出'}</b></div>
-      <div style="margin-top:8px">${items.map(it => {
+    return `<div class="icard full-card"><h5>券商研报 <span class="cnt">近 ${he(String(r.window_months || 6))} 个月 ${he(String(r.total || 0))} 篇</span></h5>
+      <div class="rep-kvs">
+        <div class="kv"><span>评级分布</span><b>${dist}</b></div>
+        <div class="kv"><span>一致 EPS(今年)</span><b>${fmt(r.eps_consensus)}</b></div>
+        <div class="kv"><span>目标价均值</span><b>${r.target_avg ? fmt(r.target_avg) + ` (${he(String(r.target_n))} 家)` : '研报未给出'}</b></div>
+      </div>
+      <div class="rep-list">${items.map(it => {
         const t = he(it.title || '—');
         const url = safeUrl(it.url);
         const title = url
@@ -8039,9 +8145,81 @@
             <span>${he(it.rating || '—')}</span>${it.eps_this_year ? `<span>EPS ${fmt(it.eps_this_year)}</span>` : ''}
             ${pdf}</div>
         </div>`;
-      }).join('') || '<div class="empty">近半年无个股研报</div>'}
+      }).join('') || '<div class="empty" style="grid-column:1/-1">近半年无个股研报</div>'}
       </div>
     </div>`;
+  }
+
+  // 基本面 3 年趋势图：同比总览（三线）/ 单维度同比（红涨绿跌柱）/ 金额规模
+  function renderFinanceChart(hostId, p, dim = 'all_yoy') {
+    const el = document.getElementById('finChart_' + hostId);
+    if (!el || typeof echarts === 'undefined') return;
+    const periods = ((p.finance || {}).periods || []).slice(0, 12).slice().reverse();
+    if (!periods.length) return;
+    const id = 'finChart_' + hostId;
+    if (S.chartsInst[id]) {
+      try { S.chartsInst[id].dispose(); } catch (e) { /* ignore */ }
+      delete S.chartsInst[id];
+    }
+    const inst = echarts.init(el);
+    S.chartsInst[id] = inst;
+    const dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    const muted = dark ? '#8a93a6' : '#7a726a';
+    const lineColor = dark ? '#232c3b' : '#e6ddd2';
+    const cats = periods.map(x => (x.period || x.report_date || '').replace(/^20/, ''));
+    const isAmt = dim === 'amount';
+    const single = { rev_yoy: ['revenue_yoy', '营收同比'], profit_yoy: ['profit_yoy', '净利同比'],
+                     deducted_yoy: ['deducted_yoy', '扣非同比'] }[dim];
+    const series = [];
+    if (single) {
+      const [key, label] = single;
+      series.push({ name: label, type: 'bar', barMaxWidth: 26,
+        data: periods.map(x => (x[key] === null || x[key] === undefined) ? null
+          : { value: Number(Number(x[key]).toFixed(1)),
+              itemStyle: { color: x[key] >= 0 ? (dark ? '#ff6b6b' : '#e04f4f') : (dark ? '#34d399' : '#1f9d68') } }) });
+    } else if (isAmt) {
+      [['revenue', '营收(亿)', '#4d8dff'], ['profit', '归母净利(亿)', '#f5a623'],
+       ['deducted', '扣非净利(亿)', '#a78bfa']].forEach(([key, label, color]) => {
+        series.push({ name: label, type: 'bar', barMaxWidth: 14, itemStyle: { color },
+          data: periods.map(x => x[key] == null ? null : Number(Number(x[key]).toFixed(2))) });
+      });
+    } else {
+      [['revenue_yoy', '营收同比', '#4d8dff'], ['profit_yoy', '净利同比', '#f5a623'],
+       ['deducted_yoy', '扣非同比', '#a78bfa']].forEach(([key, label, color]) => {
+        series.push({ name: label, type: 'line', smooth: .2, symbolSize: 5,
+          lineStyle: { width: 2, color }, itemStyle: { color },
+          data: periods.map(x => x[key] == null ? null : Number(Number(x[key]).toFixed(1))) });
+      });
+    }
+    inst.setOption({
+      animationDuration: 320,
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' },
+        valueFormatter: v => (v == null ? '—' : (isAmt ? v + ' 亿' : v + '%')) },
+      legend: { top: 0, left: 0, textStyle: { color: muted, fontSize: 11 } },
+      grid: { left: 50, right: 16, top: 32, bottom: 56 },
+      xAxis: { type: 'category', data: cats,
+        axisLabel: { color: muted, fontSize: 10, rotate: 32, interval: 0 },
+        axisLine: { lineStyle: { color: lineColor } } },
+      yAxis: { type: 'value', name: isAmt ? '亿元' : '同比 %',
+        nameTextStyle: { color: muted, fontSize: 10 },
+        axisLabel: { color: muted, fontSize: 10, formatter: v => isAmt ? v : v + '%' },
+        splitLine: { lineStyle: { color: lineColor } } },
+      series,
+    });
+  }
+
+  // 统一挂载关注/异动/持仓/弹窗的信息卡并绑定趋势图维度切换
+  function mountInfoCards(hostSel, p, h) {
+    const host = $(hostSel);
+    if (!host) return;
+    const hostId = hostSel.replace(/^#/, '');
+    host.innerHTML = infoBasicCard(p, h) + infoFinanceCard(p, hostId) + infoBusinessCard(p) + infoReportCard(p);
+    host.querySelectorAll('[data-fin-dim]').forEach(btn => btn.addEventListener('click', () => {
+      host.querySelectorAll('[data-fin-dim]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderFinanceChart(hostId, p, btn.dataset.finDim);
+    }));
+    renderFinanceChart(hostId, p, 'all_yoy');
   }
 
   // ---- 跟踪：生成方案 → 确认启用 → 时间轴 ----
@@ -8728,7 +8906,7 @@
       const p = await loadProfile(code);
       if (S.focusCode !== code) return;          // 用户已切到别的股票，别覆盖
       const h = { code, name: meta.name || (p.basic || {}).name || code, sector: meta.sector, stage: meta.stage, sub: meta.sub };
-      el.innerHTML = infoBasicCard(p, h) + infoFinanceCard(p) + infoReportCard(p);
+      mountInfoCards('#focusInfo', p, h);
     } catch (e) {
       el.innerHTML = `<div class="icard" style="grid-column:1/-1"><h5>基本信息</h5>
         <div class="empty">档案取数失败：${e.message}</div></div>`;
@@ -9379,7 +9557,7 @@
       $('#mvLegend').innerHTML = '';
     }
     const h = { code: r.code, name: r.name, sector: r.industry, stage: r.stage, sub: r.sub };
-    $('#mvInfo').innerHTML = infoBasicCard(prof, h) + infoFinanceCard(prof) + infoReportCard(prof);
+    mountInfoCards('#mvInfo', prof, h);
     renderStockNews(r.code, 'mvStockNews');
     setAiContext(r, 'stock');                 // 只更新全局 AI 上下文，点悬浮图标才取数
     // 异动右栏停在「买点评测」时切股票 → 跟着刷新评测
@@ -12352,7 +12530,7 @@
         ? `<div class="icard ai-card"><h5>AI 结论 <span class="cnt">${he(brief.headline || '')}</span></h5></div>`
         : `<div class="hint">AI 解读与追问在右下角悬浮按钮里，关闭弹窗即可打开。</div>`;
       const html = aiLine
-        + `<div id="dgProfileInfo" class="icard"><h5>基本信息</h5><div class="loading">加载中<span class="dot">●</span></div></div>`
+        + `<div id="dgProfileInfo" class="info-grid"><div class="icard full-card"><h5>基本信息</h5><div class="loading">加载中<span class="dot">●</span></div></div></div>`
         + `<div id="dgProfileResearch"></div>`;
       modalHtml({ title: `${nm}（${code}）· 完整档案`, desc, html, okText: '关闭', wide: true })
         .then(() => {
@@ -12368,7 +12546,7 @@
         const host = $('#dgProfileInfo');
         if (!host) return;                    // 弹窗已关，丢弃过期结果
         const h = { code, name: nm, sector: it.industry || '', stage: it.stage || '', sub: it.sub || '' };
-        host.innerHTML = infoBasicCard(prof, h) + infoFinanceCard(prof) + infoReportCard(prof);
+        mountInfoCards('#dgProfileInfo', prof, h);
       } catch (e) {
         const host = $('#dgProfileInfo');
         if (host) host.innerHTML = `<div class="empty">档案加载失败：${he(e.message || '未知错误')}</div>`;
