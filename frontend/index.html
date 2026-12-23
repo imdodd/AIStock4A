@@ -1462,6 +1462,7 @@
     border-radius:14px;padding:5px 14px;font-size:12px;cursor:pointer}
   .fr-tabs button:hover{color:var(--text)}
   .fr-tabs button.active{background:rgba(77,141,255,.18);border-color:var(--accent);color:#fff}
+  .fr-tabs button[hidden]{display:none}
   .fw-card{font-size:12px;line-height:1.7;color:var(--text)}
   .fw-card h4{font-size:12.5px;color:var(--accent);margin:14px 0 6px;font-weight:600}
   .fw-card h4:first-child{margin-top:2px}
@@ -5558,6 +5559,8 @@
       <span class="hint">${m.sig ? `最近信号 ${m.sig === 'buy' ? '买点' : '卖点'} ${m.sig_date} · 关键点 ${fmt(m.pivot)}${m.stop ? ' · 止损 ' + fmt(m.stop) : ''}` : '近期无买卖点触发'} · 所属 ${S.sectorMembers.name}</span>
       ${badge(m.stage, m.sub, m.sub_confirmed)}`;
     renderFocusInfo(m.code, { name: m.name, sector: S.sectorMembers ? S.sectorMembers.name : null, stage: m.stage, sub: m.sub });
+    updateFocusFwTab(m.code);
+    if (S.frTab === 'framework') renderFrameworkPane(m.code);
     // 关注页（板块成分股视图）也要同步 AI 上下文：右侧显示谁，悬浮 AI 就解读谁
     setAiContext({ code: m.code, name: m.name, sector: S.sectorMembers ? S.sectorMembers.name : null,
                    stage: m.stage, sub: m.sub }, 'stock');
@@ -5600,6 +5603,7 @@
     renderSignalTable();
     const code = S.focusCode;
     if (!code) return;
+    updateFocusFwTab(code);
     // 右栏停在「买点评测」时切股票 → 跟着刷新评测；图表照常后台画（切回即可见）
     if (S.frTab === 'framework') renderFrameworkPane(code);
     const d = withLiveBar(await chartOf(code), await liveOf(code));
@@ -8930,6 +8934,35 @@
     return level === 'high' ? 'fw-hi' : (level === 'mid' ? 'fw-mid' : 'fw-lo');
   }
 
+  // 卖点股不提供「买点评测」：关注页信号 S.signals[].type='sell'、
+  // 板块成分股 S.sectorMembers.members[].sig='sell'、异动池 MVS.data.items[].sig='sell'
+  // 三处口径一致；后端 build_framework_eval 也按 sig='sell' 排除，避免有 tab 无评测。
+  function isSellStock(code) {
+    if (!code) return false;
+    const a = (S.signals || []).find(s => s.code === code);
+    if (a && a.type === 'sell') return true;
+    const b = ((S.sectorMembers && S.sectorMembers.members) || []).find(x => x.code === code);
+    if (b && b.sig === 'sell') return true;
+    const c = ((typeof MVS !== 'undefined' && MVS.data && MVS.data.items) || []).find(x => x.code === code);
+    return !!(c && c.sig === 'sell');
+  }
+
+  function updateFocusFwTab(code) {
+    const btn = document.querySelector('#focusRightTabs [data-fr="framework"]');
+    if (!btn) return;
+    const sell = isSellStock(code || S.focusCode);
+    btn.hidden = sell;
+    if (sell && S.frTab === 'framework') setFocusRightTab('chart');
+  }
+
+  function updateMvFwTab(code) {
+    const btn = document.querySelector('#mvRightTabs [data-mvfr="framework"]');
+    if (!btn) return;
+    const sell = isSellStock(code || (typeof MVS !== 'undefined' ? MVS.code : null));
+    btn.hidden = sell;
+    if (sell && S.mvFrTab === 'framework') setMvRightTab('chart');
+  }
+
   function fwHtml(d) {
     const c = d.framework.conclusion, t = d.framework.trace, r = d.risk;
     const inp = d.input || {};
@@ -9005,6 +9038,7 @@
   async function renderFrameworkPane(code, wantDate) {
     const host = $('#frFrameworkPane');
     if (!host || !code) return;
+    if (isSellStock(code)) { updateFocusFwTab(code); return; }
     const seq = ++FW_SEQ;
     host.innerHTML = '<div class="fw-card"><div class="loading">买点评测加载中<span class="dot">●</span></div></div>';
     let d;
@@ -9086,6 +9120,7 @@
   async function renderMvFrameworkPane(code, wantDate) {
     const host = $('#mvFrameworkPane');
     if (!host || !code) return;
+    if (isSellStock(code)) { updateMvFwTab(code); return; }
     const seq = ++MVFW_SEQ;
     host.innerHTML = '<div class="fw-card"><div class="loading">买点评测加载中<span class="dot">●</span></div></div>';
     let d;
@@ -9541,6 +9576,7 @@
   let MV_DETAIL_SEQ = 0;
   async function showMoveDetail(r) {
     const seq = ++MV_DETAIL_SEQ;
+    updateMvFwTab(r.code);
     $('#mvEmpty').style.display = 'none';
     $('#mvDetail').style.display = '';
     $('#mvChartTitle').innerHTML = `${r.name} <span class="hint">${r.code} · ${r.industry || '—'} · ${badge(r.stage, r.sub)}${r.pivot ? ` · 关键点 ${fmt(r.pivot)}` : ''}</span>`;
@@ -9561,7 +9597,7 @@
     renderStockNews(r.code, 'mvStockNews');
     setAiContext(r, 'stock');                 // 只更新全局 AI 上下文，点悬浮图标才取数
     // 异动右栏停在「买点评测」时切股票 → 跟着刷新评测
-    if (S.mvFrTab === 'framework') renderMvFrameworkPane(r.code);
+    if (S.mvFrTab === 'framework' && !isSellStock(r.code)) renderMvFrameworkPane(r.code);
     fitListHeights();
   }
 

@@ -412,11 +412,12 @@ def h_screener_scan(params: dict, ctx: dict) -> dict:
 
 
 def h_framework_eval(params: dict, ctx: dict) -> dict:
-    """买点评测：对关注池买点股 + 当日异动个股自动跑定价框架+风险评测。
+    """买点评测：对关注池买点股 + 当日异动非卖点个股自动跑定价框架+风险评测。
 
     排在 EOD（含 ⑦b 关注买点评测）与异动扫描（15:52）之后。两次触发分工：
       · EOD ⑦b 只跑 --source focus（关注池买点股）；
-      · 本任务跑 --source screener（异动个股），补齐异动模块的评测。
+      · 本任务跑 --source screener（异动个股，排除 sig='sell' 的卖点股），
+        全量不截断，补齐异动模块的评测。
     同一只票若两边都命中，后跑的覆盖当天 trace，属预期行为（评测日期相同）。
     评测失败只记 detail，不影响上游任务。
     """
@@ -432,7 +433,7 @@ def h_framework_eval(params: dict, ctx: dict) -> dict:
     if params.get("limit"):
         args += ["--limit", str(int(params["limit"]))]
     return _subprocess("jobs.build_framework_eval", args,
-                       {**ctx, "timeout": int(params.get("timeout") or 900)})
+                       {**ctx, "timeout": int(params.get("timeout") or 1800)})
 
 
 def h_flow_radar(params: dict, ctx: dict) -> dict:

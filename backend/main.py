@@ -925,8 +925,8 @@ def framework_eval(code: str, date: str = ""):
 
 
 @app.post("/api/framework/scan")
-def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: int = 60):
-    """手动触发买点评测（默认关注买点 + 当日异动个股）。
+def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: int = 0):
+    """手动触发买点评测（默认关注买点 + 当日异动非卖点个股，全量不截断）。
 
     定时链路：EOD ⑦b 跑关注买点、scheduler 15:58 跑异动个股；本接口供前端
     「立即重跑」使用。返回任务 stdout 摘要，不阻塞前端超过任务自身耗时。
@@ -938,8 +938,10 @@ def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: 
         safe_slug(c, "股票代码")
     if source not in ("all", "focus", "screener"):
         raise HTTPException(400, "source 只支持 all / focus / screener")
-    cmd = [sys.executable, "-m", "jobs.build_framework_eval", "--source", source,
-           "--limit", str(max(1, min(int(limit), 200)))]
+    limit = max(0, min(int(limit), 300))
+    cmd = [sys.executable, "-m", "jobs.build_framework_eval", "--source", source]
+    if limit > 0:
+        cmd += ["--limit", str(limit)]
     if date:
         cmd += ["--date", date]
     if codes:

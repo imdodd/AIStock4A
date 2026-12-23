@@ -2,7 +2,8 @@
 
 做什么（用户 2026-12-21 确认）：
     1. 关注页「出现买点的股票列表」生成后（focus_pool.json），对其中的买点股自动跑评测；
-    2. 异动模块（screener/{date}.json）对应的个股同样自动跑评测；
+    2. 异动模块（screener/{date}.json）中非卖点个股同样自动跑评测；
+       sig == 'sell' 的卖点股不跑「买点评测」，与前端 tab 显示口径一致；
     3. 结果落盘 JSON + MD，标记评测日期；同一只股票多天结果按日期倒序留档，
        前端 API /api/framework/{code} 已支持按 date 取历史、默认取最新。
 
@@ -16,7 +17,7 @@
     python -m jobs.build_framework_eval --source focus     # 只跑关注买点
     python -m jobs.build_framework_eval --source screener  # 只跑异动个股
     python -m jobs.build_framework_eval --codes sz002432,sz300652  # 手动指定
-    python -m jobs.build_framework_eval --limit 30         # 上限（默认 60，防 API 限流）
+    python -m jobs.build_framework_eval --limit 30         # 上限（默认 0=不限，防 API 限流时按需设置）
 
 产出（DATA_DIR/reports/framework_traces/）：
     {code}_{date}.json   完整评测 trace（含 input/framework/risk/eval_date/source）
@@ -86,6 +87,10 @@ def target_codes(source: str, day: str, codes_arg: str) -> List[dict]:
     if source in ("all", "screener"):
         d = _load_json(os.path.join(SCREENER, f"{day}.json"), {}) or {}
         for it in d.get("items") or []:
+            # 卖点股（如放量下跌并触发 sell 信号）不做「买点评测」，
+            # 也不占用评测名额；前端对应右栏同样隐藏买点评测 tab。
+            if it.get("sig") == "sell":
+                continue
             c = str(it.get("code") or "").lower()
             if not c:
                 continue
@@ -166,7 +171,8 @@ def main():
     ap.add_argument("--date", default="")
     ap.add_argument("--source", choices=("all", "focus", "screener"), default="all")
     ap.add_argument("--codes", default="")
-    ap.add_argument("--limit", type=int, default=60)
+    ap.add_argument("--limit", type=int, default=0,
+                    help="上限（默认 0 表示不限制，确保当日异动池全覆盖；>0 时截取前 N 只）")
     ap.add_argument("--skip-existing", action="store_true",
                     help="跳过当日已评测的票（断点续跑/补漏用）")
     args = ap.parse_args()
