@@ -96,7 +96,8 @@ def build_input(code: str, raw: Dict[str, dict]) -> Dict[str, Any]:
         "chip_structure": {"structure": vwap.get("structure"),
                            "vwap_ratio": vwap.get("vwap_ratio"),
                            "phase1_vwap": vwap.get("phase1_vwap"),
-                           "phase2_vwap": vwap.get("phase2_vwap")},
+                           "phase2_vwap": vwap.get("phase2_vwap"),
+                           "chip_avg_cost": chip.get("chipAvgCost")},
         "anomaly": {"tag_name": anomaly.get("tag"), "keyword_list": anomaly.get("kw") or [],
                     "analysis_content": anomaly.get("content") or ""},
         "news_titles": news_titles,
@@ -106,19 +107,137 @@ def build_input(code: str, raw: Dict[str, dict]) -> Dict[str, Any]:
     }
 
 
+FRAME_CN = {"institution": "机构主导", "manipulator": "游资/题材主导",
+            "hybrid": "机构 + 游资混合"}
+
+
+def _num(v, default=None):
+    try:
+        return float(v) if v not in (None, "", "-") else default
+    except (TypeError, ValueError):
+        return default
+
+
+def plain_summary(data: Dict[str, Any], fr: dict) -> Dict[str, Any]:
+    """把评测原始读数翻译成用户能直接看懂的资金属性与筹码结构说明。"""
+    c, t = fr["conclusion"], fr["trace"]
+    m = t.get("shareholder_metrics") or {}
+    lhb = data.get("_lhb") or {}
+    inst, ctrl, pub = m.get("inst_ratio"), m.get("controller_ratio"), m.get("public_count")
+    inst_s = f"{inst:.0%}" if inst is not None else "—"
+    ctrl_s = f"{ctrl:.0%}" if ctrl is not None else "—"
+    seats = []
+    if lhb.get("has_institution"):
+        seats.append("机构专用席位")
+    if lhb.get("has_hotmoney"):
+        names = lhb.get("hotmoney_names") or []
+        seats.append("游资席位" + ("（" + "/".join(names) + "）" if names else ""))
+    fund_basis = (f"机构/产业资本占前十大持股 {inst_s}，控盘方占前十大持股 {ctrl_s}，"
+                  f"公募/社保/ETF {pub if pub is not None else '—'} 家；"
+                  f"龙虎榜：{'、'.join(seats) if seats else '无席位数据'}")
+
+    detail = t.get("shareholder_detail") or []
+    kinds: Dict[str, float] = {}
+    total = 0.0
+    for h in detail:
+        pct = _num(h.get("pct"), 0.0) or 0.0
+        k = str(h.get("kind") or "individual")
+        kinds[k] = kinds.get(k, 0.0) + pct
+        if k != "excluded":
+            total += pct
+    if detail:
+        inv = kinds.get("institutional", 0.0) + kinds.get("industry", 0.0)
+        ctl = kinds.get("controller", 0.0)
+        rest = kinds.get("private", 0.0) + kinds.get("individual", 0.0)
+        if inst is not None and (inst >= 0.5 or (pub or 0) >= 3 and inst >= 0.3):
+            verdict = "机构扎堆，偏机构定价"
+        elif inst is not None and (inst < 0.2 or (ctrl is not None and ctrl >= 0.4)):
+            verdict = "机构参与少、控盘方/自然人主导，偏游资题材博弈"
+        else:
+            verdict = "机构与游资都有参与，属混合博弈"
+        holder_summary = (f"从股东名册看：前十大合计持股 {total:.1f}%（占总股本），其中机构/产业资本 {inv:.1f}%"
+                          f"（{pub or 0} 家公募/社保/ETF）、控盘方 {ctl:.1f}%、"
+                          f"私募/自然人 {rest:.1f}% → {verdict}")
+    else:
+        holder_summary = "无股东数据，无法判断资金属性"
+
+    chip = data.get("chip") or {}
+    cs = data.get("chip_structure") or {}
+    quote = data.get("quote") or {}
+    avg = _num(chip.get("chipAvgCost"))
+    profit = _num(chip.get("chipProfitRate"))
+    conc = _num(chip.get("chipConcentration90"))
+    price = _num(quote.get("price")) or _num(chip.get("closePrice"))
+    p1, p2 = _num(cs.get("phase1_vwap")), _num(cs.get("phase2_vwap"))
+    ratio, struct = _num(cs.get("vwap_ratio")), cs.get("structure") or "—"
+
+    chip_lines = []
+    if avg is not None:
+        if price and price > 0:
+            prem = (price - avg) / avg * 100
+            tail = (f"现价高于成本约 {prem:.1f}%，整体平均浮盈" if prem >= 0
+                    else f"现价低于成本约 {-prem:.1f}%，整体平均套牢")
+        else:
+            tail = "暂无现价对照"
+        chip_lines.append(f"最新筹码平均成本 **{avg:.2f} 元**：{tail}")
+    else:
+        chip_lines.append("最新筹码平均成本：暂无数据")
+    if profit is not None:
+        judge = ("几乎全部持仓盈利，获利了结压力大" if profit >= 95 else
+                 "多数持仓盈利，仍有抛压" if profit >= 70 else
+                 "约一半持仓盈利，多空分歧" if profit >= 40 else
+                 "多数持仓套牢，上方解套抛压重")
+        chip_lines.append(f"获利盘 **{profit:.1f}%**：约 {profit / 10:.1f} 成筹码在赚钱，{judge}")
+    else:
+        chip_lines.append("获利盘：暂无数据")
+    if conc is not None:
+        judge = ("筹码高度集中，主力控盘痕迹明显" if conc <= 20 else
+                 "筹码较集中" if conc <= 30 else "筹码偏分散，缺少明显控盘")
+        chip_lines.append(f"90% 集中度 **{conc:.2f}**：数值越低越集中，属{judge}")
+    else:
+        chip_lines.append("90% 集中度：暂无数据")
+    if p1 and p2 and ratio:
+        pct = (ratio - 1) * 100
+        judge = (f"后期进场成本比前期高约 {pct:.1f}%，属于分批抬升、边拉边换手的接力盘，不是低位一次性建仓"
+                 if struct == "阶梯式" else
+                 f"两阶段成本基本持平（差 {pct:+.1f}%），属于成本集中、无明显阶梯建仓痕迹")
+        chip_lines.append(f"两阶段成交均价 **{p1:.2f} → {p2:.2f}（比值 {ratio:.3f}，{struct}）**：{judge}")
+    else:
+        chip_lines.append("两阶段成交均价：暂无数据")
+    tags = []
+    if struct == "阶梯式":
+        tags.append("阶梯式接力")
+    elif struct == "集中式":
+        tags.append("成本集中")
+    if conc is not None:
+        tags.append("高度集中" if conc <= 20 else ("较集中" if conc <= 30 else "偏分散"))
+    if profit is not None and profit >= 95:
+        tags.append("高获利盘抛压")
+    chip_headline = "、".join(tags) or "数据不足，暂无法定性"
+
+    return {
+        "fund_label": FRAME_CN.get(c["base_framework"], c["base_framework"]),
+        "fund_basis": fund_basis,
+        "holder_summary": holder_summary,
+        "chip_headline": chip_headline,
+        "chip_lines": chip_lines,
+        "chip_source": chip.get("source") or ("data_chip" if avg is not None else "none"),
+    }
+
+
 def render_report(code: str, data: Dict[str, Any], fr: dict, risk: dict) -> str:
     """用户确认的最终模板：结论层 + 评测过程层四块。"""
     c = fr["conclusion"]
     t = fr["trace"]
     name = data["name"]
-    framework_cn = {"institution": "机构定价", "manipulator": "控盘/题材",
-                    "hybrid": "混合"}.get(c["base_framework"], c["base_framework"])
+    plain = plain_summary(data, fr)
     regime_cn = "情绪接管" if c["current_regime"] == "sentiment" else "常态"
     risk_cn = {"high": "高", "mid": "中", "low": "低"}.get(risk["risk_level"], risk["risk_level"])
 
     lines = [f"# {name}（{code}）框架评测", "", "## 一、结论层", "",
              "| 项目 | 结果 |", "|---|---|",
-             f"| **定价框架** | `{c['base_framework']}`（{framework_cn}）｜综合得分 **{c['score']:.3f}** |",
+             f"| **资金属性（模型综合）** | **{plain['fund_label']}**（{c['base_framework']}）｜综合得分 **{c['score']:.3f}** |",
+             f"| **判断依据** | {plain['fund_basis']} |",
              f"| **当前状态** | `{c['current_regime']}`（{regime_cn}） |",
              f"| **上涨理由** | {c['hype_reason']}｜题材：{'/'.join(c['hype_tags'][:3])} |",
              f"| **风险等级** | `{risk['risk_level']}`（{risk_cn}）｜风险分 **{risk['risk_score']}/100** |",
@@ -129,6 +248,7 @@ def render_report(code: str, data: Dict[str, Any], fr: dict, risk: dict) -> str:
                   "controller": "实控人/平台", "individual": "自然人",
                   "excluded": "排除出定价力量"}.get(h["kind"], h["kind"])
         lines.append(f"| {h['name']} | {h['pct']} | {h['keyword']} | {reason} |")
+    lines += ["", f"**总结**：{plain['holder_summary']}"]
 
     lines += ["", "**② 评估维度**", "", "| 维度 | 数值 |", "|---|---|"]
     metrics = t.get("shareholder_metrics") or {}
@@ -144,7 +264,8 @@ def render_report(code: str, data: Dict[str, Any], fr: dict, risk: dict) -> str:
                  if q["pe_ratio"] is not None else "| 估值 | — |")
     cs = data["chip_structure"]
     chipdata = data["chip"]
-    lines.append(f"| 筹码结构 | 获利{chipdata.get('chipProfitRate')}%、集中度{chipdata.get('chipConcentration90')}、VWAP {cs.get('structure')}({cs.get('vwap_ratio')}) |")
+    lines.append("| 筹码结构 | " + "；".join(plain["chip_lines"]) + " |")
+    lines += ["", f"**筹码结构一句话**：{plain['chip_headline']}"]
 
     he = t["hype_evidence"]
     lines += ["", "**③ 上涨理由**", ""]

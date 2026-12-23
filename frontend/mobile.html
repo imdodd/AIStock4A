@@ -154,6 +154,12 @@ input:focus{border-color:var(--accent)}
 .fw-dates{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:8px}
 .fw-dates button{flex:0 0 auto;min-height:30px;padding:3px 10px;font-size:11px;border-radius:14px}
 .fw-dates button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.fw-hist-banner{padding:8px 10px;margin-bottom:8px;border:1px solid var(--s3);border-radius:6px;
+  background:rgba(245,166,35,.10);color:var(--s3);font-size:11px;line-height:1.55}
+.fw-plain{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:6px 0}
+.fw-plain .fw-plain-row{margin:3px 0;font-size:11.5px;line-height:1.65}
+.fw-plain .fw-plain-row b{color:var(--accent)}
+.fw-plain .fw-plain-head{color:var(--s3);font-weight:600;margin-bottom:4px}
 .biz-text{font-size:11.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word}
 .biz-full{margin-top:10px;padding-top:8px;border-top:1px dashed var(--dashline)}
 .biz-sub{font-size:11px;color:var(--softblue);font-weight:600;margin-bottom:4px}
@@ -218,7 +224,7 @@ const fmt = (v, d = 2) => (v == null || v === '' || isNaN(+v)) ? '—' : Number(
 const pct = v => (v == null || isNaN(+v)) ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(2) + '%';
 const upCls = v => (v == null || isNaN(+v)) ? '' : (Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : '');
 const STAGE_NAME = {1:'筑底',2:'上升',3:'顶部',4:'下跌'};
-const FW_FRAME_LABEL = {institution:'机构定价', manipulator:'控盘/题材票', hybrid:'混合（机构+控盘）'};
+const FW_FRAME_LABEL = {institution:'机构主导', manipulator:'游资/题材主导', hybrid:'机构 + 游资混合'};
 const FW_REGIME_LABEL = {sentiment:'情绪接管', normal:'常态'};
 const FW_LEVEL_LABEL = {high:'高', mid:'中', low:'低'};
 const FW_KIND_LABEL = {institutional:'机构', industry:'产业资本', private:'私募', controller:'控盘方', individual:'自然人', excluded:'排除'};
@@ -621,6 +627,24 @@ document.addEventListener('click', e => {
 function isSellCtx(ctx){
   return !!(ctx && (ctx.type === 'sell' || ctx.sig === 'sell'));
 }
+function fwTodayStr(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+const FW_DATES_CACHE = new Map();
+async function fwHistDates(code){
+  if (!code) return [];
+  if (FW_DATES_CACHE.has(code)) return FW_DATES_CACHE.get(code);
+  const p = (async () => {
+    try {
+      const d = await api('/api/framework/' + encodeURIComponent(code));
+      const today = fwTodayStr();
+      return ((d && d.dates) || []).filter(x => x < today);
+    } catch(e) { return []; }
+  })();
+  FW_DATES_CACHE.set(code, p);
+  return p;
+}
 async function signalTypeOf(code){
   if (!M.focus.data) {
     try { const d = await api('/api/signals'); M.focus.data = Array.isArray(d) ? d : (d.items || []); }
@@ -641,6 +665,8 @@ async function loadDetail(){
   const sigType = M.ctx.type || M.ctx.sig || await signalTypeOf(code);
   M.ctx = Object.assign({sig: sigType}, M.ctx);
   const sell = sigType === 'sell' || isSellCtx(M.ctx);
+  const hist = sell ? await fwHistDates(code) : [];
+  const showFw = !sell || hist.length > 0;
   host.innerHTML = '<div class="m-dhead"><button class="back">‹ 返回</button><div class="ttl"><b>加载中…</b><small>' + he(code) + '</small></div></div><div class="loading">详情加载中…</div>';
   host.querySelector('.back').onclick = popPage;
   let live = {}, prof = {}, chartData = null;
@@ -668,7 +694,7 @@ async function loadDetail(){
     + '</div></div>'
     + '<div class="m-tabs">'
     + '<button data-dt="chart" class="on">图形</button>'
-    + (sell ? '' : '<button data-dt="framework">买点评测</button>')
+    + (showFw ? '<button data-dt="framework">' + (sell ? '历史买点评测' : '买点评测') + '</button>' : '')
     + '<button data-dt="info">资料</button></div>'
     + '<div id="mDetailBody"><div class="loading">加载中…</div></div>';
   host.querySelector('.back').onclick = popPage;
@@ -677,7 +703,7 @@ async function loadDetail(){
     host.querySelectorAll('[data-dt]').forEach(x => x.classList.toggle('on', x.dataset.dt === M.detailTab));
     renderDetailBody();
   });
-  if (M.detailTab !== 'chart' && sell) M.detailTab = 'chart';
+  if (M.detailTab === 'framework' && !showFw) M.detailTab = 'chart';
   host.querySelectorAll('[data-dt]').forEach(x => x.classList.toggle('on', x.dataset.dt === M.detailTab));
   renderDetailBody();
 }
@@ -787,8 +813,82 @@ async function renderDetailChart(){
   } catch(e) { body.innerHTML = '<div class="empty">K 线加载失败：' + he(e.message) + '</div>'; }
 }
 
-function fwHtml(d){
+// 把原始读数翻译成人话：资金属性依据、股东明细总结、筹码结构解读（与桌面端同口径）
+function fwPlain(d){
+  const c = d.framework.conclusion, t = d.framework.trace, inp = d.input || {};
+  const m = t.shareholder_metrics || {}, lhb = inp._lhb || {};
+  const instPct = m.inst_ratio == null ? '—' : (m.inst_ratio * 100).toFixed(0) + '%';
+  const ctrlPct = m.controller_ratio == null ? '—' : (m.controller_ratio * 100).toFixed(0) + '%';
+  const pub = m.public_count == null ? '—' : m.public_count;
+  const seats = [];
+  if (lhb.has_institution) seats.push('机构专用席位');
+  if (lhb.has_hotmoney) seats.push('游资席位' + (lhb.hotmoney_names && lhb.hotmoney_names.length ? '（' + lhb.hotmoney_names.join('/') + '）' : ''));
+  const fundBasis = '机构/产业资本占前十大持股 ' + instPct + '，控盘方占前十大持股 ' + ctrlPct + '，公募/社保/ETF ' + pub + ' 家；龙虎榜：' + (seats.length ? seats.join('、') : '无席位数据');
+  const detail = t.shareholder_detail || [], kinds = {};
+  let total = 0;
+  detail.forEach(h => {
+    const k = h.kind || 'individual', pct = +h.pct || 0;
+    kinds[k] = (kinds[k] || 0) + pct;
+    if (k !== 'excluded') total += pct;
+  });
+  let holderSummary = '无股东数据，无法判断资金属性';
+  if (detail.length) {
+    const inv = (kinds.institutional || 0) + (kinds.industry || 0);
+    const ctl = kinds.controller || 0;
+    const rest = (kinds.private || 0) + (kinds.individual || 0);
+    const ir = m.inst_ratio, cr = m.controller_ratio;
+    const verdict = (ir != null && (ir >= 0.5 || (pub !== '—' && pub >= 3 && ir >= 0.3))) ? '机构扎堆，偏机构定价'
+      : (ir != null && (ir < 0.2 || (cr != null && cr >= 0.4))) ? '机构参与少、控盘方/自然人主导，偏游资题材博弈'
+      : '机构与游资都有参与，属混合博弈';
+    holderSummary = '从股东名册看：前十大合计持股 ' + total.toFixed(1) + '%（占总股本），其中机构/产业资本 ' + inv.toFixed(1) + '%（' + (pub === '—' ? 0 : pub) + ' 家公募/社保/ETF）、控盘方 ' + ctl.toFixed(1) + '%、私募/自然人 ' + rest.toFixed(1) + '% → ' + verdict;
+  }
+  const chip = inp.chip || {}, cs = inp.chip_structure || {}, q = inp.quote || {};
+  const avg = chip.chipAvgCost != null ? +chip.chipAvgCost : null;
+  const profit = chip.chipProfitRate != null ? +chip.chipProfitRate : null;
+  const conc = chip.chipConcentration90 != null ? +chip.chipConcentration90 : null;
+  const price = q.price != null ? +q.price : (chip.closePrice != null ? +chip.closePrice : null);
+  const p1 = cs.phase1_vwap != null ? +cs.phase1_vwap : null;
+  const p2 = cs.phase2_vwap != null ? +cs.phase2_vwap : null;
+  const ratio = cs.vwap_ratio != null ? +cs.vwap_ratio : null;
+  const struct = cs.structure || '—';
+  const lines = [];
+  if (avg != null) {
+    let tail = '暂无现价对照';
+    if (price && price > 0) {
+      const prem = (price - avg) / avg * 100;
+      tail = prem >= 0 ? '现价高于成本约 ' + prem.toFixed(1) + '%，整体平均浮盈' : '现价低于成本约 ' + (-prem).toFixed(1) + '%，整体平均套牢';
+    }
+    lines.push('最新筹码平均成本 <b>' + avg.toFixed(2) + ' 元</b>：' + tail);
+  } else lines.push('最新筹码平均成本：暂无数据');
+  if (profit != null) {
+    const judge = profit >= 95 ? '几乎全部持仓盈利，获利了结压力大'
+      : profit >= 70 ? '多数持仓盈利，仍有抛压'
+      : profit >= 40 ? '约一半持仓盈利，多空分歧' : '多数持仓套牢，上方解套抛压重';
+    lines.push('获利盘 <b>' + profit.toFixed(1) + '%</b>：约 ' + (profit / 10).toFixed(1) + ' 成筹码在赚钱，' + judge);
+  } else lines.push('获利盘：暂无数据');
+  if (conc != null) {
+    const judge = conc <= 20 ? '筹码高度集中，主力控盘痕迹明显' : (conc <= 30 ? '筹码较集中' : '筹码偏分散，缺少明显控盘');
+    lines.push('90% 集中度 <b>' + conc.toFixed(2) + '</b>：数值越低越集中，属' + judge);
+  } else lines.push('90% 集中度：暂无数据');
+  if (p1 && p2 && ratio) {
+    const pct = (ratio - 1) * 100;
+    const judge = struct === '阶梯式'
+      ? '后期进场成本比前期高约 ' + pct.toFixed(1) + '%，属于分批抬升、边拉边换手的接力盘，不是低位一次性建仓'
+      : '两阶段成本基本持平（差 ' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%），属于成本集中、无明显阶梯建仓痕迹';
+    lines.push('两阶段成交均价 <b>' + p1.toFixed(2) + ' → ' + p2.toFixed(2) + '（比值 ' + ratio.toFixed(3) + '，' + struct + '）</b>：' + judge);
+  } else lines.push('两阶段成交均价：暂无数据');
+  const ctags = [];
+  if (struct === '阶梯式') ctags.push('阶梯式接力'); else if (struct === '集中式') ctags.push('成本集中');
+  if (conc != null) ctags.push(conc <= 20 ? '高度集中' : (conc <= 30 ? '较集中' : '偏分散'));
+  if (profit != null && profit >= 95) ctags.push('高获利盘抛压');
+  const chipHead = ctags.length ? ctags.join('、') : '数据不足，暂无法定性';
+  const src = chip.source === 'local_estimate' ? '本地日K估算' : (chip.source === 'data_chip' ? '腾讯筹码口径' : '');
+  return {fundBasis, holderSummary, lines, chipHead, src};
+}
+function fwHtml(d, sell){
   const c = d.framework.conclusion, t = d.framework.trace, r = d.risk, inp = d.input || {}, q = inp.quote || {};
+  const plain = fwPlain(d), date = d.trace_date || '';
+  const banner = sell ? '<div class="fw-hist-banner">⚠ 该股当日为卖点，以下为 ' + he(date) + ' 的历史买点评测，非当日买点结论</div>' : '';
   const shRows = (t.shareholder_detail || []).map(h => '<tr><td>' + he(h.name) + '</td><td class="num">' + he(h.pct)
     + '</td><td>' + he(h.keyword || '—') + '</td><td>' + he(FW_KIND_LABEL[h.kind] || h.kind || '—') + '</td></tr>').join('');
   const m = t.shareholder_metrics || {};
@@ -798,7 +898,8 @@ function fwHtml(d){
   let peVal = q.pe_ratio != null ? String(q.pe_ratio) : '—';
   if (t.valuation_anchor_invalid) peVal += '（估值锚失效）';
   const cs = inp.chip_structure || {}, chip = inp.chip || {};
-  const chipVal = '获利盘 ' + (chip.chipProfitRate != null ? he(chip.chipProfitRate) + '%' : '—')
+  const chipVal = '平均成本 ' + (chip.chipAvgCost != null ? he(chip.chipAvgCost) + ' 元' : '—')
+    + '、获利盘 ' + (chip.chipProfitRate != null ? he(chip.chipProfitRate) + '%' : '—')
     + '、集中度 ' + (chip.chipConcentration90 != null ? he(chip.chipConcentration90) : '—')
     + (cs.vwap_ratio != null ? '、VWAP ' + he(cs.structure || '') + ' ' + he(cs.vwap_ratio) : '');
   const dimRows = [
@@ -813,17 +914,22 @@ function fwHtml(d){
   const deny = ev.company_denial ? '<div class="fw-note fw-warn">公司自降温：已发异动/风险提示公告</div>' : '';
   const riskRows = (r.flags || []).map(f => '<tr><td>' + he(f['信号']) + '</td><td>' + he(f['当前值'])
     + '</td><td>' + he(f['告警阈值']) + '</td></tr>').join('');
-  return '<div class="fw-card">'
+  return banner + '<div class="fw-card">'
     + '<h4>结论层</h4><table class="fw-key">'
-    + '<tr><td>定价框架</td><td>' + he(FW_FRAME_LABEL[c.base_framework] || c.base_framework) + '（' + he(c.base_framework) + '）· 得分 ' + he(c.score) + '</td></tr>'
+    + '<tr><td>资金属性（模型综合）</td><td><b>' + he(FW_FRAME_LABEL[c.base_framework] || c.base_framework) + '</b>（' + he(c.base_framework) + '）· 得分 ' + he(c.score) + '</td></tr>'
+    + '<tr><td>判断依据</td><td>' + he(plain.fundBasis) + '</td></tr>'
     + '<tr><td>当前状态</td><td>' + he(FW_REGIME_LABEL[c.current_regime] || c.current_regime) + '</td></tr>'
     + '<tr><td>上涨理由</td><td>' + he(c.hype_reason || '') + '</td></tr>'
     + '<tr><td>风险等级</td><td>' + he(FW_LEVEL_LABEL[r.risk_level] || r.risk_level) + '（' + he(r.risk_level) + '）· 风险分 ' + he(r.risk_score) + '/100</td></tr>'
     + '<tr><td>一句话</td><td>' + he(c.hype_flags && c.hype_flags.length ? c.hype_flags.join('；') : '—') + '</td></tr></table>'
-    + '<div class="fw-note">评测日期 ' + he(d.trace_date || '') + ' · 腾讯自选股 + 同花顺异动解读</div>'
+    + '<div class="fw-note">评测日期 ' + he(date) + (sell ? '（历史）' : '') + ' · 腾讯自选股 + 同花顺异动解读' + (plain.src ? ' · 筹码口径：' + he(plain.src) : '') + '</div>'
     + '<h4>① 股东分类明细</h4><div class="m-scroll"><table><thead><tr><th>股东</th><th>持股%</th><th>关键词</th><th>分类</th></tr></thead><tbody>'
     + (shRows || '<tr><td colspan="4" class="fw-note">无股东数据</td></tr>') + '</tbody></table></div>'
+    + '<div class="fw-plain"><div class="fw-plain-row"><b>总结：</b>' + he(plain.holderSummary) + '</div></div>'
     + '<h4>② 评估维度</h4><table><thead><tr><th>维度</th><th>数值</th></tr></thead><tbody>' + dimRows + '</tbody></table>'
+    + '<div class="fw-plain"><div class="fw-plain-head">筹码结构说明（人话版）</div>'
+    + plain.lines.map(x => '<div class="fw-plain-row">' + x + '</div>').join('')
+    + '<div class="fw-plain-row"><b>一句话定性：</b>' + he(plain.chipHead) + '</div></div>'
     + '<h4>③ 上涨理由</h4><div class="fw-note">异动标签：' + he(ev.tag || '—') + '　题材：' + (tags || '—') + '</div>'
     + '<div class="fw-note">关键词：' + (kw || '—') + '</div>' + content + qual + deny
     + '<h4>④ 风险提示</h4><table><thead><tr><th>信号</th><th>当前值</th><th>阈值</th></tr></thead><tbody>'
@@ -833,7 +939,11 @@ function fwHtml(d){
 async function renderDetailFramework(wantDate){
   const body = $('#mDetailBody');
   if (!body) return;
-  body.innerHTML = '<div class="loading">买点评测加载中…</div>';
+  const sell = !!(M.ctx && (M.ctx.type === 'sell' || M.ctx.sig === 'sell'));
+  const hist = sell ? await fwHistDates(M.code) : [];
+  if (sell && !hist.length) return;
+  if (sell && (!wantDate || wantDate >= fwTodayStr())) wantDate = hist[0];
+  body.innerHTML = '<div class="loading">' + (sell ? '历史买点评测' : '买点评测') + '加载中…</div>';
   try {
     const q = wantDate ? ('?date=' + encodeURIComponent(wantDate)) : '';
     const d = await api('/api/framework/' + encodeURIComponent(M.code) + q);
@@ -848,10 +958,11 @@ async function renderDetailFramework(wantDate){
       };
       return;
     }
-    const dates = d.dates || (d.trace_date ? [d.trace_date] : []);
+    const dates = sell ? (d.dates || []).filter(x => x < fwTodayStr()) : (d.dates || (d.trace_date ? [d.trace_date] : []));
+    if (sell && !dates.length) return;
     const strip = dates.length > 1 ? '<div class="fw-dates">' + dates.map(dt =>
       '<button class="' + (dt === d.trace_date ? 'on' : '') + '" data-fwd="' + he(dt) + '">' + he(dt) + '</button>').join('') + '</div>' : '';
-    body.innerHTML = '<div class="m-card">' + strip + fwHtml(d) + '</div>';
+    body.innerHTML = '<div class="m-card">' + strip + fwHtml(d, sell) + '</div>';
     body.querySelectorAll('[data-fwd]').forEach(b => b.onclick = () => renderDetailFramework(b.dataset.fwd));
   } catch(e) { body.innerHTML = '<div class="empty">评测读取失败：' + he(e.message) + '</div>'; }
 }
