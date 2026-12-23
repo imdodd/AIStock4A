@@ -37,6 +37,33 @@
   function clear() { _data = null; save(); }
   function authHeaders() { return token() ? { 'Authorization': 'Bearer ' + token() } : {}; }
   function user() { return _data && _data.user ? _data.user : null; }
+  function notifyChanged() {
+    try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
+  }
+
+  // 401 自动续期：并发请求共用同一个 refresh，避免重复换票。
+  // 成功 → 更新本地 token 并通知宿主刷新右上角/私有数据；
+  // 失败 → 清登录态并通知，由调用方提示重新登录。
+  var _refreshing = null;
+  function refresh() {
+    var rt = _data && _data.refresh_token;
+    if (!rt) return Promise.reject(new Error('无刷新令牌，请重新登录'));
+    if (_refreshing) return _refreshing;
+    _refreshing = api('/api/auth/refresh', 'POST', { refresh_token: rt })
+      .then(function (d) {
+        setTokens(d);
+        notifyChanged();
+        return d;
+      })
+      .catch(function (e) {
+        clear();
+        notifyChanged();
+        throw e;
+      })
+      .then(function (d) { _refreshing = null; return d; },
+            function (e) { _refreshing = null; throw e; });
+    return _refreshing;
+  }
 
   // ---------- API（直连当前源，带 token）----------
   function api(path, method, body) {
@@ -159,7 +186,7 @@
         msg('登录成功', false);
         close();
         // 通知宿主页面：登录态变化，需要按新 owner 重新拉取持仓/盈亏/自选等私有数据。
-        try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
+        notifyChanged();
         var fn = _pending; _pending = null;
         if (fn) setTimeout(fn, 0);
       })
@@ -213,7 +240,7 @@
 
   window.AStockAuth = {
     token: token, setTokens: setTokens, clear: clear, isLogin: isLogin,
-    user: user, authHeaders: authHeaders, api: api,
+    user: user, authHeaders: authHeaders, api: api, refresh: refresh,
     requireLogin: requireLogin, show: show, close: close
   };
 })();

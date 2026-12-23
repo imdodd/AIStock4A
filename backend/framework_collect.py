@@ -234,7 +234,7 @@ def collect_vwap(code: str) -> dict:
     def vwap(rows):
         amt = sum(float(r["amount"]) for r in rows)
         vol = sum(float(r["volume"]) for r in rows)
-        return amt / vol if vol else 0.0
+        return amt * 10 / vol if vol else 0.0
     half = len(bars) // 2
     c1, c2 = vwap(bars[:half]), vwap(bars[half:])
     return {"phase1_vwap": round(c1, 2), "phase2_vwap": round(c2, 2),

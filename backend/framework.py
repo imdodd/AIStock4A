@@ -251,7 +251,7 @@ def calc_chip_structure(kline_phase1: List[Dict], kline_phase2: List[Dict],
     def vwap(rows):
         amt = sum(float(r["amount"]) for r in rows)
         vol = sum(float(r["volume"]) for r in rows)
-        return amt / vol if vol else 0.0
+        return amt * 10 / vol if vol else 0.0
 
     c1, c2 = vwap(kline_phase1), vwap(kline_phase2)
     ratio = c2 / c1 if c1 else 0.0   # 阶段2/阶段1：>1.15 阶梯式，>1.3 接力盘悬空

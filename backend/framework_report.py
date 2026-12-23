@@ -201,9 +201,9 @@ def plain_summary(data: Dict[str, Any], fr: dict) -> Dict[str, Any]:
         judge = (f"后期进场成本比前期高约 {pct:.1f}%，属于分批抬升、边拉边换手的接力盘，不是低位一次性建仓"
                  if struct == "阶梯式" else
                  f"两阶段成本基本持平（差 {pct:+.1f}%），属于成本集中、无明显阶梯建仓痕迹")
-        chip_lines.append(f"两阶段成交均价 **{p1:.2f} → {p2:.2f}（比值 {ratio:.3f}，{struct}）**：{judge}")
+        chip_lines.append(f"近 40 日两阶段成交均价（全市场区间均价，非庄家成本）**{p1:.2f} → {p2:.2f}（比值 {ratio:.3f}，{struct}）**：{judge}")
     else:
-        chip_lines.append("两阶段成交均价：暂无数据")
+        chip_lines.append("近 40 日两阶段成交均价：暂无数据")
     tags = []
     if struct == "阶梯式":
         tags.append("阶梯式接力")
@@ -232,13 +232,22 @@ def render_report(code: str, data: Dict[str, Any], fr: dict, risk: dict) -> str:
     name = data["name"]
     plain = plain_summary(data, fr)
     regime_cn = "情绪接管" if c["current_regime"] == "sentiment" else "常态"
+    flags = c.get("hype_flags") or []
+    hit = f"已命中 {len(flags)} 条：{'；'.join(str(x) for x in flags).replace('|', '/')}。" if flags else "当前未命中情绪信号。"
+    regime_note = (
+        "命中≥2条短线情绪信号（近5日涨≥30%、20日涨≥50%、换手≥10%、异动/风险公告），"
+        "价格更易被短线情绪推动，波动和回撤风险抬高。"
+        if c.get("current_regime") == "sentiment" else
+        "常态＝没触发「情绪接管」：上述 4 类信号命中不足 2 条，"
+        "走势主要按资金属性与筹码结构运行，不代表没有风险。"
+    ) + hit
     risk_cn = {"high": "高", "mid": "中", "low": "低"}.get(risk["risk_level"], risk["risk_level"])
 
     lines = [f"# {name}（{code}）框架评测", "", "## 一、结论层", "",
              "| 项目 | 结果 |", "|---|---|",
              f"| **资金属性（模型综合）** | **{plain['fund_label']}**（{c['base_framework']}）｜综合得分 **{c['score']:.3f}** |",
              f"| **判断依据** | {plain['fund_basis']} |",
-             f"| **当前状态** | `{c['current_regime']}`（{regime_cn}） |",
+             f"| **当前状态** | `{c['current_regime']}`（{regime_cn}）｜{regime_note} |",
              f"| **上涨理由** | {c['hype_reason']}｜题材：{'/'.join(c['hype_tags'][:3])} |",
              f"| **风险等级** | `{risk['risk_level']}`（{risk_cn}）｜风险分 **{risk['risk_score']}/100** |",
              "", "## 二、评测过程层", "", "**① 股东分类明细**", "",
