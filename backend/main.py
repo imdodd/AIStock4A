@@ -2286,3 +2286,20 @@ if (os.getenv("SCHEDULER_ENABLED") or "").strip().lower() in ("1", "true", "yes"
         mount_scheduler(app)
     except Exception as _e:                     # noqa: BLE001
         print(f"[scheduler] 挂载失败，服务照常运行：{type(_e).__name__}: {_e}")
+
+
+# ---------------------------------------------------------------- 首次安装初始化向导
+# 仅 POST：不新增 GET 路由，影子差分 GET 集合保持 32:32。
+try:
+    import init_wizard
+    app.include_router(init_wizard.router)
+except Exception as _ie:                       # noqa: BLE001
+    print(f"[init] 挂载失败，服务照常运行：{type(_ie).__name__}: {_ie}")
+
+# ---------------------------------------------------------------- 访问统计（GA）配置
+# 仅 POST：不新增 GET 路由，影子差分 GET 集合不变；默认关闭，仅超管可开启。
+try:
+    import analytics_config
+    app.include_router(analytics_config.router)
+except Exception as _ae2:                      # noqa: BLE001
+    print(f"[analytics] 挂载失败，服务照常运行：{type(_ae2).__name__}: {_ae2}")

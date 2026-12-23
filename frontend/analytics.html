@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>访问统计设置 · 股票跟踪分析平台</title>
+<script>
+  try {
+    var __t = localStorage.getItem('astock_theme');
+    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
+  } catch (e) {}
+</script>
+<style>
+:root{
+  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
+  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8;
+  --violet:#a78bfa; --amber:#ffc069; --ok:#45d6c8; --warn:#ffc069; --err:#ff7a8a;
+  --panel:var(--card); --muted:var(--sub);
+}
+html[data-theme="light"]{
+  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
+  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52;
+  --violet:#b6551a; --amber:#b26a00; --ok:#0b7a52; --warn:#b26a00; --err:#e0392b;
+  color-scheme:light;
+}
+html[data-theme="light"] body{background-image:none}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);
+  font:13px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),
+                   radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent);}
+.wrap{max-width:860px;margin:0 auto;padding:18px 20px 30px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:18px;margin:0;letter-spacing:.4px;font-weight:650}
+h1 span{color:var(--violet)}
+.badge{font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--sub)}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(69,214,200,.6)}
+.dot.warn{background:var(--warn)}
+.grow{flex:1}
+button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:7px;
+  padding:7px 14px;cursor:pointer;font-size:12px}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button.primary{background:linear-gradient(135deg,rgba(90,169,255,.24),rgba(167,139,250,.22));
+  border-color:rgba(90,169,255,.5);font-weight:600;padding:9px 22px}
+button.primary:hover{color:#fff;border-color:var(--violet)}
+button:disabled{opacity:.5;cursor:not-allowed}
+a{color:var(--blue);text-decoration:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:16px 18px;
+  margin-bottom:12px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.card h2{font-size:12px;margin:0 0 12px;color:var(--txt);font-weight:650;letter-spacing:.6px;
+  display:flex;align-items:center;gap:8px}
+.card h2::before{content:'';width:3px;height:13px;border-radius:2px;background:var(--blue)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row-main{min-width:0}
+.row-main b{display:block;font-size:13px;margin-bottom:3px}
+.row-main small{color:var(--sub);font-size:11px;line-height:1.6}
+.switch{position:relative;display:inline-block;width:42px;height:23px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:var(--card2);border:1px solid var(--line);border-radius:23px;cursor:pointer;transition:.2s}
+.slider::before{content:'';position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:var(--sub);transition:.2s}
+.switch input:checked + .slider{background:rgba(90,169,255,.25);border-color:var(--blue)}
+.switch input:checked + .slider::before{transform:translateX(19px);background:var(--blue)}
+input[type="text"]{width:100%;max-width:360px;background:var(--card2);color:var(--txt);
+  border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:12px/1.4 ui-monospace,Consolas,monospace}
+input[type="text"]:focus{outline:none;border-color:var(--blue)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.msg{display:none;padding:10px 12px;border-radius:8px;margin:10px 0;font-size:12px;line-height:1.6}
+.msg.ok{background:rgba(69,214,200,.10);border:1px solid rgba(69,214,200,.35);color:var(--ok)}
+.msg.err{background:rgba(255,122,138,.10);border:1px solid rgba(255,122,138,.35);color:var(--err)}
+.msg.warn{background:rgba(255,192,105,.10);border:1px solid rgba(255,192,105,.35);color:var(--warn)}
+.note{color:var(--sub);font-size:11.5px;line-height:1.8}
+.note code{background:var(--card2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:11px}
+footer{color:var(--sub);font-size:11px;line-height:1.8;margin-top:14px}
+.status-line{font-size:11px;color:var(--sub);margin-top:8px}
+.status-line b.on{color:var(--ok)}
+.status-line b.off{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>访问统计设置 <span>/ ANALYTICS</span></h1>
+  <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
+  <span class="badge">实例 <span id="inst">—</span></span>
+  <span class="grow"></span>
+  <a href="/static/config.html"><button>密钥配置</button></a>
+  <a href="/static/ops.html"><button style="margin-left:6px">运行监控</button></a>
+  <a href="/"><button style="margin-left:6px">返回主界面</button></a>
+</header>
+
+<div id="alert"></div>
+
+<section class="card">
+  <h2>Google Analytics 跟踪</h2>
+  <div class="row">
+    <div class="row-main">
+      <b>启用访问统计</b>
+      <small>默认关闭。开启后才会向访客浏览器加载 Google Analytics 脚本，本地与开源版默认零外部请求。</small>
+    </div>
+    <label class="switch"><input type="checkbox" id="enabled"><span class="slider"></span></label>
+  </div>
+  <div class="row">
+    <div class="row-main">
+      <b>跟踪代码（Measurement ID）</b>
+      <small>在 Google Analytics 后台「管理 → 数据流 → 网页」获取，形如 <code>G-XXXXXXXXXX</code>（GA4）或 <code>UA-XXXXXXXX-X</code>。</small>
+      <div style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="measurement_id" placeholder="G-XXXXXXXXXX" autocomplete="off" spellcheck="false"/>
+        <button type="button" id="btnLogin" hidden>管理员登录</button>
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="row-main">
+      <b>排除管理员访问</b>
+      <small>默认开启。已登录的超级管理员打开主界面时不加载统计脚本，避免自己测试把线上访问量撑高；运维设置页本身永不加载统计。</small>
+    </div>
+    <label class="switch"><input type="checkbox" id="exclude_admin" checked><span class="slider"></span></label>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap">
+    <button type="button" class="primary" id="btnSave">保存配置</button>
+    <span class="hint note">仅超级管理员可保存；保存后访客强刷页面即生效，无需重启服务。</span>
+  </div>
+  <div class="status-line" id="statusLine">当前状态：读取中…</div>
+  <div class="msg" id="msg"></div>
+</section>
+
+<section class="card">
+  <h2>统计口径与说明</h2>
+  <div class="note">
+    ① 脚本只写入本机 <code>backend/data/analytics.json</code>（数据目录已被 .gitignore 排除，不会进仓库），跟踪代码不是密钥，但依然只允许超管修改，且服务端严格校验 ID 格式，防止被写成任意脚本。<br>
+    ② 开启后，桌面端与移动端主界面会在启动时按需加载 <code>googletagmanager.com/gtag/js</code>，并开启 IP 匿名化；未开启、ID 非法、管理员访问、以及 <code>config/autotrade/jobs/ops/analytics.html</code> 运维页均不会发起统计请求。<br>
+    ③ 国内网络下部分访客浏览器可能无法访问 Google 域名，统计到的活跃用户数会低于真实访问量，仅作趋势参考。<br>
+    ④ 配置接口为 <code>POST /api/analytics/config</code>（读取）与 <code>POST /api/analytics/save</code>（保存），沿用纯 POST 约定，不新增 GET 路由。
+  </div>
+</section>
+
+<footer>
+  如果在静态预览中打开本页，请通过右上角齿轮入口进入以自动透传 <code>?api=</code>；
+  保存时若提示「仅超级管理员」，请先用超管账号登录主界面再回来操作。
+</footer>
+</div>
+
+<script src="/static/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('inst').textContent = location.host || '静态预览';
+
+const API_BASE = (() => {
+  const q = new URLSearchParams(location.search).get('api');
+  const raw = q || localStorage.getItem('astock_api_base') || '';
+  if (!raw) return '';
+  try {
+    const u = new URL(raw, location.href);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      if (q) localStorage.setItem('astock_api_base', u.origin);
+      return u.origin;
+    }
+  } catch (_) {}
+  return '';
+})();
+const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : '';
+document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
+
+async function send(path, body) {
+  let first = true;
+  while (true) {
+    const headers = {'Content-Type': 'application/json'};
+    if (window.AStockAuth) Object.assign(headers, AStockAuth.authHeaders());
+    const r = await fetch(API_BASE + path, {
+      method:'POST', cache:'no-store', headers, body: JSON.stringify(body || {})
+    });
+    if (r.status === 401 && first && window.AStockAuth && AStockAuth.refresh) {
+      first = false;
+      try { await AStockAuth.refresh(); continue; } catch (_) {}
+    }
+    let j = null;
+    try { j = await r.json(); } catch (_) {}
+    if (!r.ok) {
+      const e = new Error((j && (j.detail || j.message)) || ('HTTP ' + r.status));
+      e.status = r.status;
+      throw e;
+    }
+    if (!j || j.code !== 0) throw new Error((j && (j.detail || j.message)) || '返回格式异常');
+    return j.data;
+  }
+}
+
+function showMsg(text, kind) {
+  const m = $('msg');
+  m.className = 'msg' + (kind ? ' ' + kind : '');
+  m.innerHTML = text;
+  m.style.display = 'block';
+}
+
+function renderStatus(d) {
+  const on = !!(d && d.enabled && d.valid_id);
+  $('statusLine').innerHTML = '当前状态：'
+    + (on ? '<b class="on">已开启</b>' : '<b class="off">未生效</b>')
+    + (d && d.exclude_admin ? ' · 排除管理员访问' : '')
+    + (d && d.track ? ' · 当前访客会加载统计' : ' · 当前访客不加载统计');
+  $('btnLogin').hidden = !!(window.AStockAuth && AStockAuth.isLogin());
+}
+
+async function loadState() {
+  try {
+    const d = await send('/api/analytics/config');
+    $('enabled').checked = !!d.enabled;
+    $('measurement_id').value = d.measurement_id || '';
+    $('exclude_admin').checked = d.exclude_admin !== false;
+    $('apiDot').className = 'dot ok';
+    $('apiText').textContent = '接口就绪';
+    renderStatus(d);
+  } catch (e) {
+    $('apiDot').className = 'dot warn';
+    $('apiText').textContent = '接口不可用';
+    showMsg('<b>无法读取配置：</b>' + esc(e.message), 'err');
+  }
+}
+
+$('btnLogin').addEventListener('click', () => {
+  if (window.AStockAuth) AStockAuth.show('login');
+});
+$('btnSave').addEventListener('click', async () => {
+  const btn = $('btnSave');
+  btn.disabled = true;
+  try {
+    const d = await send('/api/analytics/save', {
+      enabled: $('enabled').checked,
+      measurement_id: $('measurement_id').value.trim(),
+      exclude_admin: $('exclude_admin').checked
+    });
+    renderStatus(d);
+    showMsg('<b>已保存。</b>' + (d.enabled && d.valid_id
+      ? '访客强刷页面后开始统计。' : '当前为关闭状态，不会加载任何统计脚本。'), 'ok');
+  } catch (e) {
+    if (e.status === 403) {
+      $('btnLogin').hidden = false;
+      showMsg('<b>保存失败：</b>仅超级管理员可修改访问统计配置。请先登录主界面超级管理员账号，再回到本页保存。', 'err');
+    } else {
+      showMsg('<b>保存失败：</b>' + esc(e.message), 'err');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+window.addEventListener('astock-auth-changed', () => {
+  $('btnLogin').hidden = !!(window.AStockAuth && AStockAuth.isLogin());
+  loadState();
+});
+loadState();
+</script>
+</body>
+</html>

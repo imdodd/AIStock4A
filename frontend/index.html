@@ -1362,6 +1362,13 @@
   .alert .at{font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
   .alert .ad{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.6}
   .banner{background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.4);color:#f5c876;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px}
+  .init-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:rgba(245,166,35,.1);border:1px solid var(--s3);color:var(--text);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px}
+  .init-banner[hidden]{display:none}
+  .init-banner b{color:var(--s3)}
+  .init-banner .init-txt{flex:1;min-width:240px}
+  .init-banner .init-log{color:var(--muted);font-size:11px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .init-banner button{background:var(--s3);color:var(--bg);border:0;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer}
+  .init-banner button:disabled{opacity:.6;cursor:default}
   .footer{max-width:1500px;margin:auto auto 0;padding:0 24px 14px;width:100%;color:var(--muted);font-size:11px;line-height:1.8}
   .footer a{color:var(--accent);text-decoration:none;border-bottom:1px dotted currentColor}
   .footer a:hover{opacity:.8}
@@ -2265,6 +2272,9 @@
       <a class="cfg-item" data-page="ops.html" href="/static/ops.html">
         <span class="cfg-ico">▤</span><span class="cfg-tx"><b>运行监控</b><small>实例状态、数据目录与每日差分</small></span><span class="cfg-arrow">›</span>
       </a>
+      <a class="cfg-item" data-page="analytics.html" href="/static/analytics.html">
+        <span class="cfg-ico" style="color:#45d6c8;border-color:rgba(69,214,200,.35)">◉</span><span class="cfg-tx"><b>访问统计设置</b><small>Google Analytics 开关与跟踪代码（默认关闭）</small></span><span class="cfg-arrow">›</span>
+      </a>
       <a class="cfg-item" id="cfgMobilePreview" href="/?view=mobile">
         <span class="cfg-ico">▣</span><span class="cfg-tx"><b>手机预览</b><small>切换到移动端视图 · 可随时切回桌面版</small></span><span class="cfg-arrow">›</span>
       </a>
@@ -2282,6 +2292,7 @@
 <div id="app">
   <main>
     <div id="errBanner"></div>
+    <div id="initBanner" class="init-banner" hidden></div>
 
     <!-- ================= 大盘 ================= -->
     <section id="tab-market" class="tab active">
@@ -13135,8 +13146,86 @@
     $$('#stageFilter button').forEach(b => b.addEventListener('click', () => { S.sectorFilter = b.dataset.f; renderSectorTab(true); buildStageFilter(); }));
   }
 
+  // ================= 首次安装初始化向导 =================
+  let initPollTimer = null;
+  function renderInitBanner(st) {
+    const el = $('#initBanner');
+    if (!el) return;
+    if (st.initialized && !st.running) {
+      el.hidden = true;
+      clearTimeout(initPollTimer); initPollTimer = null;
+      return;
+    }
+    el.hidden = false;
+    const tail = (st.log_tail || []).slice(-2).join(' ｜ ');
+    if (st.running) {
+      el.innerHTML = `<div class="init-txt"><b>正在生成初始数据…</b> 首次运行需 10–20 分钟，请勿关闭窗口或服务。${tail ? `<div class="init-log">${he(tail)}</div>` : ''}</div><button type="button" disabled>生成中…</button>`;
+      clearTimeout(initPollTimer);
+      initPollTimer = setTimeout(() => checkInitBanner(true), 5000);
+    } else {
+      const lead = st.last_error
+        ? `<b>初始数据未生成</b> ${he(st.last_error)}，页面暂时为空。可点右侧按钮重试。`
+        : '<b>首次使用：还没有生成管道数据</b>，页面暂时为空。点击生成完整数据（约 10–20 分钟，期间请勿关闭窗口）。';
+      el.innerHTML = `<div class="init-txt">${lead}</div><button type="button" id="initRunBtn">立即生成数据</button>`;
+      const btn = $('#initRunBtn');
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = '正在启动…';
+        try {
+          await apiSend('/api/init/eod', 'POST', {});
+          toast('已开始生成初始数据，请等待约 10–20 分钟');
+          await checkInitBanner(true);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = '立即生成数据';
+          toast('触发失败：' + e.message, true);
+        }
+      });
+    }
+  }
+  async function checkInitBanner(polling = false) {
+    const el = $('#initBanner');
+    if (!el) return;
+    try {
+      const st = await apiSend('/api/init/status', 'POST', {});
+      if (!st) return;
+      const wasRunning = polling && el.dataset.running === '1';
+      el.dataset.running = st.running ? '1' : '0';
+      renderInitBanner(st);
+      if (wasRunning && !st.running) {
+        toast(st.initialized ? '初始数据已生成，正在刷新页面' : '初始数据生成失败，请点重试');
+        if (st.initialized) setTimeout(() => location.reload(), 1200);
+      }
+    } catch (e) { /* 旧后端无此接口：静默跳过，不影响页面 */ }
+  }
+
+  // 访问统计：默认关闭，仅当后端配置开启且当前访客未被排除时按需加载
+  function initAnalytics() {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (window.AStockAuth) Object.assign(headers, AStockAuth.authHeaders());
+      fetch('/api/analytics/config', {
+        method: 'POST', cache: 'no-store', headers, body: '{}'
+      }).then(r => r.ok ? r.json() : null).then(j => {
+        const d = j && (j.data || j);
+        if (!d || !d.track) return;
+        const id = d.measurement_id || '';
+        if (!/^(G-[A-Z0-9]{6,}|UA-\d{1,10}-\d{1,4})$/.test(id)) return;
+        if (window.gtag) return;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () { window.dataLayer.push(arguments); };
+        window.gtag('js', new Date());
+        window.gtag('config', id, { anonymize_ip: true });
+        const s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+        document.head.appendChild(s);
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
   // ================= 启动 =================
   (async () => {
+    checkInitBanner();
+    initAnalytics();
     try {
       const [market, sectors, transitions, signals, watch, holdings, alerts, focusPool, pnlStats] = await Promise.all([
         api('/api/market'), api('/api/sectors'), api('/api/transitions'),

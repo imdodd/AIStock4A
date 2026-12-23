@@ -167,6 +167,13 @@ input:focus{border-color:var(--accent)}
 .fw-dates button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .fw-hist-banner{padding:8px 10px;margin-bottom:8px;border:1px solid var(--s3);border-radius:6px;
   background:rgba(245,166,35,.10);color:var(--s3);font-size:11px;line-height:1.55}
+.m-init-banner{padding:10px 12px;margin:8px 12px 0;border:1px solid var(--s3);border-radius:8px;
+  background:rgba(245,166,35,.10);color:var(--text);font-size:12px;line-height:1.6}
+.m-init-banner[hidden]{display:none}
+.m-init-banner b{color:var(--s3)}
+.m-init-banner .init-log{color:var(--muted);font-size:10.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-init-banner button{margin-top:8px;background:var(--s3);color:var(--bg);border:0;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600}
+.m-init-banner button:disabled{opacity:.6}
 .fw-plain{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:6px 0}
 .fw-plain .fw-plain-row{margin:3px 0;font-size:11.5px;line-height:1.65}
 .fw-plain .fw-plain-row b{color:var(--accent)}
@@ -210,6 +217,7 @@ input:focus{border-color:var(--accent)}
   <button class="m-icon" id="mThemeBtn" title="切换主题">◐</button>
 </header>
 <div id="mSearchRes" class="m-sres" hidden></div>
+<div id="mInitBanner" class="m-init-banner" hidden></div>
 
 <main>
   <section id="p-market" class="page active"></section>
@@ -1154,8 +1162,76 @@ window.addEventListener('resize', () => {
 window.addEventListener('orientationchange', () => setTimeout(() =>
   Object.values(M.charts).forEach(i => { try { i.resize(); } catch(e) {} }), 250));
 
+// 首次安装初始化向导：数据未就绪时显示一键生成横幅
+let mInitTimer = null;
+function renderMInit(st){
+  const el = document.getElementById('mInitBanner');
+  if (!el) return;
+  if (st.initialized && !st.running){ el.hidden = true; clearTimeout(mInitTimer); mInitTimer = null; return; }
+  el.hidden = false;
+  const tail = (st.log_tail || []).slice(-1).join('');
+  if (st.running){
+    el.innerHTML = '<b>正在生成初始数据…</b> 约需 10–20 分钟，请勿关闭页面。'
+      + (tail ? '<div class="init-log">' + he(tail) + '</div>' : '');
+    clearTimeout(mInitTimer); mInitTimer = setTimeout(() => checkMInit(true), 5000);
+    return;
+  }
+  const lead = st.last_error
+    ? '<b>初始数据未生成</b> ' + he(st.last_error) + '，页面暂时为空。'
+    : '<b>首次使用：还没有生成管道数据</b>，点击生成（约 10–20 分钟）。';
+  el.innerHTML = '<div>' + lead + '</div><button type="button" id="mInitRun">立即生成数据</button>';
+  document.getElementById('mInitRun').onclick = async function(){
+    this.disabled = true; this.textContent = '正在启动…';
+    try {
+      await fetch('/api/init/eod', {method:'POST', cache:'no-store'});
+      toast('已开始生成初始数据');
+      checkMInit(true);
+    } catch(e){ this.disabled = false; this.textContent = '立即生成数据'; toast('触发失败：' + e.message); }
+  };
+}
+async function checkMInit(polling = false){
+  const el = document.getElementById('mInitBanner');
+  if (!el) return;
+  try {
+    const r = await fetch('/api/init/status', {method:'POST', cache:'no-store'});
+    if (!r.ok) return;
+    const j = await r.json(), st = j.data || j;
+    const wasRunning = polling && el.dataset.running === '1';
+    el.dataset.running = st.running ? '1' : '0';
+    renderMInit(st);
+    if (wasRunning && !st.running && st.initialized){ toast('初始数据已生成，正在刷新'); setTimeout(() => location.reload(), 1200); }
+  } catch(e){ /* 旧后端无此接口：静默跳过 */ }
+}
+
+// 访问统计：默认关闭，仅当后端配置开启且当前访客未被排除时按需加载
+function initAnalytics(){
+  try {
+    const headers = {'Content-Type':'application/json'};
+    if (window.AStockAuth) Object.assign(headers, AStockAuth.authHeaders());
+    fetch('/api/analytics/config', {
+      method:'POST', cache:'no-store', headers, body:'{}'
+    }).then(r => r.ok ? r.json() : null).then(j => {
+      const d = j && (j.data || j);
+      if (!d || !d.track) return;
+      const id = d.measurement_id || '';
+      if (!/^(G-[A-Z0-9]{6,}|UA-\d{1,10}-\d{1,4})$/.test(id)) return;
+      if (window.gtag) return;
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function(){ window.dataLayer.push(arguments); };
+      window.gtag('js', new Date());
+      window.gtag('config', id, {anonymize_ip:true});
+      const s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+      document.head.appendChild(s);
+    }).catch(() => {});
+  } catch(e) {}
+}
+
 // 启动：支持 #focus / #moves / #sector / #stock/sz002432 直达，便于分享与调试
 (function(){
+  checkMInit();
+  initAnalytics();
   const h = (location.hash || '').replace(/^#/, '');
   if (h.startsWith('stock/')) {
     nav('focus');

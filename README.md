@@ -124,14 +124,16 @@ cd backend && ..\tools\verify.py --offline
 
 ### 首次使用：让系统长出自己的数据
 
-服务启动后页面还没有数据，先跑一次盘后管道（约 10–20 分钟，多为行业成分股抓取）：
+双击 `start.bat` 时，若首次运行（无 `backend/data/.eod_initialized` 标记且无历史数据），会自动跑一次完整盘后管道（约 10–20 分钟，多为行业成分股抓取），完成后再打开浏览器，无需手动敲命令。
+
+若首次初始化因网络等原因中断，服务仍会照常启动，页面顶部会出现「立即生成数据」横幅，点一下即可在后台重跑（可查看实时进度，完成后自动刷新）。手动命令等价写法：
 
 ```bash
 cd backend
 ..\.venv\Scripts\python -m jobs.eod
 ```
 
-然后把你的持仓/自选填进 `backend/data/portfolio/`（仓库已内置贵州茅台等 3 只**样例持仓**，在界面里删掉换成自己的即可），再跑一次 `jobs.eod`，全站数据就有了。之后每个交易日收盘后由调度器自动跑（需 `SCHEDULER_ENABLED=1`，见 `.env.example`）。
+然后把你的持仓/自选填进 `backend/data/portfolio/`（仓库已内置贵州茅台等 3 只**样例持仓**，在界面里删掉换成自己的即可），再跑一次 `jobs.eod`，全站数据就有了。之后每个交易日收盘后由调度器自动跑（需 `SCHEDULER_ENABLED=1` 与 `SCHEDULER_DRY_RUN=0`，见 `.env.example`）。
 
 ## 配置说明
 
