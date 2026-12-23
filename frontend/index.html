@@ -3424,10 +3424,16 @@
             : `<b style="color:#cfa8ff">${tr.toFixed(2)}%</b>`;
           // 周/月/年 K 的换手是区间内各日之和，标成「区间换手」避免被当成单日值
           const trName = d.period ? '区间换手' : '换手';
+          const maNames = ['MA30', 'MA60', 'MA120', 'MA250'];
+          const maLine = ['ma30', 'ma60', 'ma120', 'ma250'].map((k, j) => {
+            const v = d[k] && d[k][i];
+            return v == null ? '' : `${maNames[j]} ${fmt(v)}`;
+          }).filter(Boolean).join('　');
           return `<b>${dates[i]}</b>　<span style="color:${stageCss(band.stage)}">${band.sub}</span><br/>`
-            + `开 ${fmt(b[0])}　收 <b style="color:${b[1] >= b[0] ? C_UP : C_DOWN}">${fmt(b[1])}</b>　高 ${fmt(b[3])}　低 ${fmt(b[2])}<br/>`
-            + `涨跌 ${chg >= 0 ? '+' : ''}${chg}%　量 ${(d.volumes[i] / 1e4).toFixed(0)} 万`
-            + (hasTr ? `　${trName} ${trTxt}` : '');
+            + `开盘 ${fmt(b[0])}　收盘 <b style="color:${b[1] >= b[0] ? C_UP : C_DOWN}">${fmt(b[1])}</b>　最高 ${fmt(b[3])}　最低 ${fmt(b[2])}<br/>`
+            + `涨跌 ${chg >= 0 ? '+' : ''}${chg}%　成交量 ${(d.volumes[i] / 1e4).toFixed(0)} 万`
+            + (hasTr ? `　${trName} ${trTxt}` : '')
+            + (maLine ? `<br/>均线 ${maLine}` : '');
         }
       },
       grid: [
