@@ -309,19 +309,19 @@ function chipsHtml(items, cur, attr){
     '<button class="m-chip' + (String(cur) === String(k) ? ' on' : '') + '" ' + attr + '="' + he(k) + '">' + he(label) + '</button>'
   ).join('') + '</div>';
 }
-// 所属板块按代码前缀判定（与桌面端口径一致）
-const BOARD_ORDER = ['上证', '深综', '创业', '科创', '北交', '其他'];
+// 所属板块按交易权限口径判定（与桌面端口径一致）：主板无需科创/创业权限，双创需开通对应权限
+const BOARD_ORDER = ['主板', '双创', '北交', '其他'];
 function boardOf(code){
   const c = String(code || '').toLowerCase();
   if (c.startsWith('bj')) return '北交';
   if (c.startsWith('sh')) {
-    if (/^sh68[89]/.test(c)) return '科创';
-    if (/^sh(60|900)/.test(c)) return '上证';
+    if (/^sh68[89]/.test(c)) return '双创';
+    if (/^sh(60|900)/.test(c)) return '主板';
     return '其他';
   }
   if (c.startsWith('sz')) {
-    if (/^sz30[01]/.test(c)) return '创业';
-    if (/^sz(00|200)/.test(c)) return '深综';
+    if (/^sz30[01]/.test(c)) return '双创';
+    if (/^sz(00|200)/.test(c)) return '主板';
     return '其他';
   }
   return '其他';

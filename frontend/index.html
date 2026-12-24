@@ -1347,7 +1347,7 @@
   .chips button.active{color:#fff;border-color:rgba(77,141,255,.6);background:rgba(77,141,255,.15)}
   .chips .flabel{font-size:11px;color:var(--muted);align-self:center;margin:0 2px 0 8px;white-space:nowrap}
   .chips .flabel:first-child{margin-left:0}
-  /* 所属板块小标签：上证 / 深综 / 创业 / 科创 / 北交 */
+  /* 所属板块小标签：主板 / 双创 / 北交 / 其他 */
   .board-tag{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;font-size:10px;line-height:16px;
     border:1px solid rgba(138,182,255,.38);color:var(--softblue);background:rgba(138,182,255,.08);
     vertical-align:1px;white-space:nowrap;font-weight:400}
@@ -5232,21 +5232,21 @@
 
   // 细分态展示顺序：S2 家族优先（买点主要来源），其次阶段临界与下跌态
   const SUB_ORDER = ['S2标准', 'S2发展', 'S2突破', 'S2尝试', 'S2回调', 'S1末', 'S1末临界', 'S1', 'S3', 'S4'];
-  // 所属板块按代码前缀判定（与移动端口径一致），不依赖后端新增字段：
-  // sh600/601/603/605 → 上证；sz000/001/002/003 → 深综；sz300/301 → 创业；
-  // sh688/689 → 科创；bj → 北交；其余 → 其他。
-  const BOARD_ORDER = ['上证', '深综', '创业', '科创', '北交', '其他'];
+  // 所属板块按交易权限口径判定（与移动端口径一致），不依赖后端新增字段：
+  // 主板 = 沪市主板 sh60/900 + 深市主板 sz00/200（含原中小板 002/003），无科创/创业权限也可买；
+  // 双创 = 创业板 sz300/301 + 科创板 sh688/689；bj → 北交；其余 → 其他。
+  const BOARD_ORDER = ['主板', '双创', '北交', '其他'];
   function boardOf(code) {
     const c = String(code || '').toLowerCase();
     if (c.startsWith('bj')) return '北交';
     if (c.startsWith('sh')) {
-      if (/^sh68[89]/.test(c)) return '科创';
-      if (/^sh(60|900)/.test(c)) return '上证';
+      if (/^sh68[89]/.test(c)) return '双创';
+      if (/^sh(60|900)/.test(c)) return '主板';
       return '其他';
     }
     if (c.startsWith('sz')) {
-      if (/^sz30[01]/.test(c)) return '创业';
-      if (/^sz(00|200)/.test(c)) return '深综';
+      if (/^sz30[01]/.test(c)) return '双创';
+      if (/^sz(00|200)/.test(c)) return '主板';
       return '其他';
     }
     return '其他';
