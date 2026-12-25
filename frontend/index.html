@@ -878,11 +878,12 @@
   #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
   #tab-focus thead th,#tab-moves thead th{position:sticky;top:0;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
-  /* 关注池 / 成分股表：右侧冻结列。横向滚动看中段数据列时，档位与「＋持仓」按钮
-     始终贴右可见，随时能点。用 nth-last-child 从右数，免受中间列增删影响。
+  /* 关注池 / 成分股 / 异动个股表：右侧冻结列。横向滚动看中段数据列时，「＋持仓」按钮
+     始终贴右可见，随时能点。用 last-child 从右数，免受中间列增删影响。
      背景必须不透明且随行状态（普通/hover/选中）切换，否则滚动内容会从下面透出来。 */
   #signalTableWrap th:last-child,#signalTableWrap td:last-child,
-  #memberTableWrap th:last-child,#memberTableWrap td:last-child{
+  #memberTableWrap th:last-child,#memberTableWrap td:last-child,
+  #mvStockWrap th:last-child,#mvStockWrap td:last-child{
     position:sticky;right:0;z-index:2;width:86px;min-width:86px;
     background:var(--panel);box-shadow:-6px 0 8px -7px rgba(0,0,0,.35)}
   /* 主表倒数第二列「档位」：钉在操作列左侧，right = 操作列宽 86px */
@@ -891,18 +892,21 @@
     background:var(--panel)}
   /* 冻结列表头层级要高于普通表头(3)，纵向滚动时交叉处才盖得住 */
   #signalTableWrap thead th:last-child,#signalTableWrap thead th:nth-last-child(2),
-  #memberTableWrap thead th:last-child{z-index:4}
+  #memberTableWrap thead th:last-child,#mvStockWrap thead th:last-child{z-index:4}
   /* 行状态同步：hover / 选中时冻结列背景跟着变，避免颜色断层 */
   #signalTableWrap tbody tr:hover td:last-child,
   #signalTableWrap tbody tr:hover td:nth-last-child(2),
-  #memberTableWrap tbody tr:hover td:last-child{background:var(--panel2)}
+  #memberTableWrap tbody tr:hover td:last-child,
+  #mvStockWrap tbody tr:hover td:last-child{background:var(--panel2)}
   #signalTableWrap tbody tr.selected td:last-child,
   #signalTableWrap tbody tr.selected td:nth-last-child(2),
-  #memberTableWrap tbody tr.selected td:last-child{
+  #memberTableWrap tbody tr.selected td:last-child,
+  #mvStockWrap tbody tr.selected td:last-child{
     background:linear-gradient(rgba(77,141,255,.12),rgba(77,141,255,.12)),var(--panel)}
   html[data-theme="light"] #signalTableWrap tbody tr.selected td:last-child,
   html[data-theme="light"] #signalTableWrap tbody tr.selected td:nth-last-child(2),
-  html[data-theme="light"] #memberTableWrap tbody tr.selected td:last-child{
+  html[data-theme="light"] #memberTableWrap tbody tr.selected td:last-child,
+  html[data-theme="light"] #mvStockWrap tbody tr.selected td:last-child{
     background:linear-gradient(rgba(255,107,26,.09),rgba(255,107,26,.09)),var(--panel)}
   /* 用 ::-webkit-scrollbar 而不是 scrollbar-width：后者在 Win11 Chrome 上仍是
      自动隐藏的浮层条，看着像「没有滚动条」。这里要的是常显、能拖的那根。 */
@@ -1347,6 +1351,20 @@
   .chips button.active{color:#fff;border-color:rgba(77,141,255,.6);background:rgba(77,141,255,.15)}
   .chips .flabel{font-size:11px;color:var(--muted);align-self:center;margin:0 2px 0 8px;white-space:nowrap}
   .chips .flabel:first-child{margin-left:0}
+  /* 多条件排序条：优先级从左到右，点条件换升降序、× 删除、下拉追加、复位 */
+  .sort-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 10px}
+  .sort-bar .flabel{font-size:11px;color:var(--muted);white-space:nowrap}
+  .sort-cond{display:inline-flex;align-items:center;gap:5px;background:rgba(77,141,255,.15);
+    border:1px solid rgba(77,141,255,.6);color:#fff;border-radius:16px;padding:3px 8px 3px 10px;
+    font-size:12px;cursor:pointer;user-select:none}
+  .sort-cond .sc-idx{font-size:10px;color:var(--softblue);font-weight:700}
+  .sort-cond .sc-dir{color:var(--softblue);font-size:10px}
+  .sort-cond .sc-del{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0 1px}
+  .sort-cond .sc-del:hover{color:#fff}
+  .sort-reset{background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+    border-radius:16px;padding:3px 10px;font-size:12px;cursor:pointer}
+  .sort-reset:hover{color:#cfe0ff;border-color:rgba(77,141,255,.5)}
+  .sort-bar .sb-tip{font-size:11px;color:var(--muted);opacity:.8}
   /* 所属板块小标签：主板 / 双创 / 北交 / 其他 */
   .board-tag{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;font-size:10px;line-height:16px;
     border:1px solid rgba(138,182,255,.38);color:var(--softblue);background:rgba(138,182,255,.08);
@@ -2168,12 +2186,14 @@
     /* position:static 必须盖过桌面端冻结列的 ID 规则（sticky），否则手机上
        卡片单元格会被重新钉住；box-shadow 一并清掉，避免卡片格右侧留黑影。
        选择器带 wrap 的 ID 前缀，特异性才压得住上面的 #...Wrap td:last-child。 */
-    #signalTableWrap .mob-card tbody td,#memberTableWrap .mob-card tbody td{
+    #signalTableWrap .mob-card tbody td,#memberTableWrap .mob-card tbody td,
+    #mvStockWrap .mob-card tbody td{
       display:block;position:static;right:auto;min-width:0;white-space:normal !important;
       text-align:left;padding:0;border-bottom:0;word-break:break-word;box-shadow:none;
       background:transparent}
     #signalTableWrap .mob-card tbody tr.selected td,
-    #memberTableWrap .mob-card tbody tr.selected td{background:transparent}
+    #memberTableWrap .mob-card tbody tr.selected td,
+    #mvStockWrap .mob-card tbody tr.selected td{background:transparent}
     .mob-card tbody td::before{content:attr(data-label);display:block;margin-bottom:2px;
       color:var(--muted);font-size:10px;font-weight:500;line-height:1.3}
     .mob-card tbody td>*{max-width:100%}
@@ -2498,7 +2518,7 @@
           <div id="mvDrillBar"></div>
           <div class="table-wrap" id="mvStockWrap">
             <table>
-              <thead><tr><th>代码</th><th>名称</th><th class="num">现价</th><th class="num sortable" data-sort="chg">涨幅<span class="sort-ind"></span></th><th class="num sortable" data-sort="vol_ratio">量比<span class="sort-ind"></span></th><th class="num sortable" data-sort="turnover">换手<span class="sort-ind"></span></th><th class="num">成交额(亿)</th><th>标签</th><th>二级行业</th><th>阶段</th><th class="num sortable" data-sort="rs60">RS60<span class="sort-ind"></span></th><th>操作</th></tr></thead>
+              <thead><tr><th class="sortable" data-sort="code">代码<span class="sort-ind"></span></th><th class="sortable" data-sort="name">名称<span class="sort-ind"></span></th><th class="num sortable" data-sort="price">现价<span class="sort-ind"></span></th><th class="num sortable" data-sort="chg">涨幅<span class="sort-ind"></span></th><th class="num sortable" data-sort="vol_ratio">量比<span class="sort-ind"></span></th><th class="num sortable" data-sort="turnover">换手<span class="sort-ind"></span></th><th class="num sortable" data-sort="amount">成交额(亿)<span class="sort-ind"></span></th><th class="sortable" data-sort="tag">标签<span class="sort-ind"></span></th><th class="sortable" data-sort="industry">二级行业<span class="sort-ind"></span></th><th class="sortable" data-sort="stage">阶段<span class="sort-ind"></span></th><th class="num sortable" data-sort="rs60">RS60<span class="sort-ind"></span></th><th>操作</th></tr></thead>
               <tbody id="mvTable"></tbody>
             </table>
           </div>
@@ -3325,7 +3345,7 @@
     privacy: false,                // 持仓隐私遮罩：名称/代码换成「标的A…」，截图分享不掉底牌
     sectorFilter: 'all', subFilter: 'all', sectorSort: 'changed', sectorOrder: 'desc',   // 行业列表默认按切换日倒序（最近切换的排最前）
     signalFilter: 'all', signalGrade: '', signalSub: '', signalBoard: '',
-    signalSort: 'date', signalOrder: 'desc',    // 关注信号默认按触发日倒排（最新信号在前）；点表头可改
+    signalSorts: [{ key: 'date', order: 'desc' }],   // 关注信号多条件排序（默认触发日倒排为第 1 条件）；点表头按 倒序→正序→取消 推进
     sectorCode: null, focusCode: null, holdingCode: null,
     frTab: 'chart',                 // 关注页右栏：chart 关键点图 / framework 买点评测
     mvFrTab: 'chart',               // 异动页右栏：chart 异动图形 / framework 买点评测
@@ -3335,7 +3355,7 @@
     sfdFilter: 'all', sfdSort: 'main', sfdOrder: 'desc', sfdLocalCache: {}, sfdToken: 0,
     // 行业下钻：focusSector 非空时关注页进入「行业视图」
     focusSector: null, sectorMembers: null, memberIndex: {},
-    memberStage: 'all', memberSub: '', memberBoard: '', memberSort: 'rs60', memberOrder: 'desc',
+    memberStage: 'all', memberSub: '', memberBoard: '', memberSorts: [{ key: 'rs60', order: 'desc' }],
     charts: new Map(), chartsInst: {},
     // 跟踪时间轴（横向矩阵）：tlxN=显示最近 N 期（0=全部），tlxFilter=all|abn
     tlxN: 8, tlxFilter: 'all',
@@ -5259,11 +5279,90 @@
     return BOARD_ORDER.filter(b => cnt[b]).map(b => [b, cnt[b]]);
   }
 
-  // ================= 关注模块表头排序 =================
-  // 两张股票列表（关注信号 / 行业成分股）共用一个比较器：
-  // 首次点某列 → 数值列降序、文本列升序；再点切换升降序；缺值永远沉底。
-  // 排序状态放在 S 里，筛选 chips、列表搜索、右侧图表选中都跟着同一份结果走。
-  const FOCUS_TEXT_KEYS = new Set(['code', 'name', 'type', 'sub', 'date', 'grade', 'sig']);
+  // ================= 关注 / 异动多条件排序 =================
+  // sorts = [{key, order}, ...]，按「用户点击的先后顺序」逐列比较，级数不限。
+  // 每级内「缺值沉底」且不随升降序翻转；两级都缺值则顺延到下一级，保证结果稳定。
+  // 初始默认排序算作第 1 个条件；筛选 chips、列表搜索、右侧图表选中共用同一份结果。
+  const DEFAULT_SIGNAL_SORTS = [{ key: 'date', order: 'desc' }];
+  const DEFAULT_MEMBER_SORTS = [{ key: 'rs60', order: 'desc' }];
+  const DEFAULT_MV_SORTS = [{ key: 'vol_ratio', order: 'desc' }];
+  const MV_SORT_FIELDS = {
+    code: '代码', name: '名称', price: '现价', chg: '涨幅', vol_ratio: '量比',
+    turnover: '换手', amount: '成交额', tag: '标签', industry: '二级行业',
+    stage: '阶段', rs60: 'RS60',
+  };
+
+  function sortMiss(v) {
+    return v == null || v === '' || (typeof v === 'number' && Number.isNaN(v));
+  }
+  function sortCompare(va, vb, dir, key) {
+    // 买点/卖点按显示文案排，别按英文 buy/sell 出现反直觉顺序
+    if (key === 'type' || key === 'sig') {
+      if (va === 'buy') va = '买点'; else if (va === 'sell') va = '卖点';
+      if (vb === 'buy') vb = '买点'; else if (vb === 'sell') vb = '卖点';
+    }
+    if (typeof va === 'string' || typeof vb === 'string') {
+      const na = Number(va), nb = Number(vb);
+      // 数值型字符串（后端偶有）按数字比，日期/代码/中文按文本比
+      if (!Number.isNaN(na) && !Number.isNaN(nb)) return (na - nb) * dir;
+      return String(va).localeCompare(String(vb), 'zh') * dir;
+    }
+    return (va - vb) * dir;
+  }
+  function multiSort(rows, sorts, valueOf) {
+    if (!sorts || !sorts.length) return rows;
+    return rows.slice().sort((a, b) => {
+      for (const { key, order } of sorts) {
+        const va = valueOf ? valueOf(a, key) : a[key];
+        const vb = valueOf ? valueOf(b, key) : b[key];
+        const ma = sortMiss(va), mb = sortMiss(vb);
+        if (ma && mb) continue;
+        if (ma) return 1;
+        if (mb) return -1;
+        const c = sortCompare(va, vb, order === 'asc' ? 1 : -1, key);
+        if (c) return c;
+      }
+      return 0;
+    });
+  }
+  function focusSorted(rows, sorts, valueOf) { return multiSort(rows, sorts, valueOf); }
+
+  // 表头点击规则（普通点击，无 Shift）：
+  // 未参与排序的列 → 以「倒序」追加到条件链末尾，优先级按点击先后；
+  // 已参与排序的列 → 倒序 → 正序 → 取消（移除该列，其余条件顺延递补）。
+  function applySortClick(list, key) {
+    const idx = list.findIndex(c => c.key === key);
+    if (idx < 0) return [...list, { key, order: 'desc' }];
+    if (list[idx].order === 'desc') return list.map((c, j) => j === idx
+      ? { key, order: 'asc' } : c);
+    return list.filter((_, j) => j !== idx);
+  }
+
+  // 通用多条件排序条：与表头共用同一份 sorts，条件按点击先后顺序从左到右显示
+  function renderSortBar(sel, sorts, fields, defaults, onChange) {
+    const host = typeof sel === 'string' ? $(sel) : sel;
+    if (!host) return;
+    const idxLabel = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    const conds = (sorts || []).map((c, i) =>
+      `<span class="sort-cond" data-si="${i}" title="点此按 倒序→正序→取消 推进，或点 × 直接取消">
+        <span class="sc-idx">${idxLabel[i] || (i + 1)}</span>${he(fields[c.key] || c.key)}
+        <span class="sc-dir">${c.order === 'asc' ? '▲' : '▼'}</span>
+        <button class="sc-del" data-sdel="${i}" title="取消该排序条件">×</button>
+      </span>`).join('');
+    host.innerHTML = `<span class="flabel">排序</span>${conds}`
+      + `<button class="sort-reset" title="恢复初始默认排序">复位</button>`
+      + `<span class="sb-tip">点表头或条件：倒序 → 正序 → 取消 · 按点击先后决定优先级</span>`;
+    $$('.sort-cond', host).forEach(el => el.addEventListener('click', ev => {
+      const i = +el.dataset.si;
+      if (ev.target.dataset.sdel !== undefined) {
+        onChange((sorts || []).filter((_, j) => j !== i));
+      } else {
+        onChange(applySortClick(sorts || [], sorts[i].key));
+      }
+    }));
+    const reset = $('.sort-reset', host);
+    if (reset) reset.addEventListener('click', () => onChange(defaults.map(c => ({ ...c }))));
+  }
 
   // 列头口径提示：悬停表头显示该列含义与计算公式
   // 口径与后端源码一一对应（engines/stage.py、engines/pivot.py、jobs/build_focus_pool.py），
@@ -5292,25 +5391,13 @@
     sig: '该成分股最近一次关键点信号：买点 / 卖点 / 无。',
   };
 
-  function bindFocusColHints() {
-    $$('#tab-focus thead th[data-sort]').forEach(th => {
-      const t = FOCUS_COL_HINT[th.dataset.sort];
-      if (t) th.title = t;
-    });
-    // 「操作」列没有 data-sort，单独给一句
-    $$('#tab-focus thead th:not([data-sort])').forEach(th => {
-      if (!th.title && th.textContent.trim() === '操作')
-        th.title = '自选 / 持仓等快捷操作；已加入的会直接显示持仓盈亏。';
-    });
-  }
   const FOCUS_SORT_LABEL = {
     code: '代码', name: '名称', type: '信号', sub: '细分态', date: '触发日',
     pivot: '关键点', price: '触发价', live: '现价', vol_ratio: '量比',
-    quality: '质量分', grade: '档位', stop: '止损位',
+    quality: '质量分', grade: '档位', stop: '止损位', stop_dist: '止损距离',
     stage: '阶段', rs60: 'RS60', close: '现价', chg: '涨跌',
     dev250: '距年线', slope_5w: '年线斜率', dist52: '距52周高', sig: '信号',
   };
-  const FOCUS_CHIP_KEYS = ['rs60', 'chg', 'dev250', 'stage'];
   // 「现价」列没有独立字段，取自选/持仓的实时价；
   // 卖点行的质量分/档位在界面上固定显示「—」，排序时也要按「缺值」处理，
   // 否则会拿隐藏数值参与排序，出现「—」跑到列表前面的怪现象。
@@ -5330,62 +5417,49 @@
     return Number((((live - s.stop) / live) * 100).toFixed(2));
   }
 
-  function focusSorted(rows, key, order, valueOf) {
-    if (!key) return rows;
-    const dir = order === 'asc' ? 1 : -1;
-    const miss = v => v == null || v === '' || (typeof v === 'number' && Number.isNaN(v));
-    const get = (x) => {
-      const v = valueOf ? valueOf(x, key) : x[key];
-      // 买点/卖点按显示文案排，别按英文 buy/sell 出现反直觉顺序
-      if ((key === 'type' || key === 'sig') && (v === 'buy' || v === 'sell'))
-        return v === 'buy' ? '买点' : '卖点';
-      return v;
-    };
-    return rows.slice().sort((a, b) => {
-      const va = get(a), vb = get(b);
-      if (miss(va) && miss(vb)) return 0;
-      if (miss(va)) return 1;
-      if (miss(vb)) return -1;
-      if (typeof va === 'string' || typeof vb === 'string') {
-        const na = Number(va), nb = Number(vb);
-        // 数值型字符串（后端偶有）按数字比，日期/代码/中文按文本比
-        if (!Number.isNaN(na) && !Number.isNaN(nb)) return (na - nb) * dir;
-        return String(va).localeCompare(String(vb), 'zh') * dir;
-      }
-      return (va - vb) * dir;
-    });
-  }
-
   function focusSortState(th) {
     return th.closest('#memberTableWrap')
-      ? { key: S.memberSort, order: S.memberOrder, member: true }
-      : { key: S.signalSort, order: S.signalOrder, member: false };
+      ? { list: S.memberSorts, member: true }
+      : { list: S.signalSorts, member: false };
   }
 
   function paintFocusSort() {
     $$('#tab-focus thead th[data-sort]').forEach(th => {
-      const st = focusSortState(th), on = th.dataset.sort === st.key;
-      th.classList.toggle('active', on);
+      const st = focusSortState(th), idx = st.list.findIndex(c => c.key === th.dataset.sort);
+      th.classList.toggle('active', idx >= 0);
       const i = th.querySelector('.sort-ind');
-      if (i) i.textContent = on ? (st.order === 'asc' ? '▲' : '▼') : '';
+      if (i) i.textContent = idx >= 0
+        ? (st.list[idx].order === 'asc' ? '▲' : '▼') + (st.list.length > 1 ? (idx + 1) : '') : '';
+      const label = FOCUS_SORT_LABEL[th.dataset.sort];
+      th.title = (FOCUS_COL_HINT[th.dataset.sort] || (label ? label + '。' : ''))
+        + '\n点表头：倒序 → 正序 → 取消；按点击先后决定多条件优先级';
+    });
+    $$('#tab-focus thead th:not([data-sort])').forEach(th => {
+      if (th.textContent.trim() === '操作')
+        th.title = '自选 / 持仓等快捷操作；已加入的会直接显示持仓盈亏。';
+    });
+    renderSortBar('#signalSortBar', S.signalSorts, FOCUS_SORT_LABEL, DEFAULT_SIGNAL_SORTS, next => {
+      S.signalSorts = next;
+      renderSignalTable();
+    });
+    renderSortBar('#memberSortBar', S.memberSorts, FOCUS_SORT_LABEL, DEFAULT_MEMBER_SORTS, next => {
+      S.memberSorts = next;
+      renderMemberView();
     });
   }
 
   function bindFocusSort() {
-    bindFocusColHints();
     $$('#tab-focus thead th[data-sort]').forEach(th => {
       if (th.__bound) return;
       th.__bound = true;
       th.addEventListener('click', () => {
-        const k = th.dataset.sort, st = focusSortState(th);
-        const order = st.key === k
-          ? (st.order === 'desc' ? 'asc' : 'desc')
-          : (FOCUS_TEXT_KEYS.has(k) ? 'asc' : 'desc');
+        const st = focusSortState(th);
+        const next = applySortClick(st.list, th.dataset.sort);
         if (st.member) {
-          S.memberSort = k; S.memberOrder = order;
+          S.memberSorts = next;
           if (S.sectorMembers) renderMemberView();
         } else {
-          S.signalSort = k; S.signalOrder = order;
+          S.signalSorts = next;
           if (!S.focusSector) renderSignalTable();
         }
         paintFocusSort();
@@ -5417,13 +5491,13 @@
     });
     // 表头排序放在筛选/去重之后，renderSignalTable 与 renderFocusTab 的选中校验
     // 拿到的是同一份有序结果，默认选中行会跟着排序后的第一行走。
-    return focusSorted(out, S.signalSort, S.signalOrder, signalValue);
+    return focusSorted(out, S.signalSorts, signalValue);
   }
 
   // 关注页标题：口径来自后端 focus_pool.json 的 meta，不再写死旧的 62 只历史池
   function focusTitleHtml() {
     const m = S.focusMeta || {};
-    if (!m.picked) return '关注信号 <span class="hint">全市场关注池尚未生成（回退历史信号池）· 点表头排序</span>';
+    if (!m.picked) return '关注信号 <span class="hint">全市场关注池尚未生成（回退历史信号池）· 点表头：倒序→正序→取消，按点击先后多条件排序</span>';
     const day = m.signals_as_of || m.date || '—';
     // 池子自己几点生成的：右上角「快照生成」是市场快照时间（①② 跑完的时刻），
     // 和关注池（⑦）不是同一件事，盘中看起来会像「没更新」。这里单独标出来。
@@ -5432,7 +5506,7 @@
       + ' 只（买点 ' + m.buy + ' / 卖点 ' + m.sell + '）· 近 ' + m.window_days
       + ' 个交易日自 ' + m.window_from + ' · 信号截至 ' + day
       + (upd ? ' · 池子更新 ' + upd : '')
-      + ' · 买点 S1/S2 + A/B 档按质量分 · 点表头排序 · 悬停列头看口径与公式</span>';
+      + ' · 买点 S1/S2 + A/B 档按质量分 · 点表头：倒序→正序→取消，按点击先后多条件排序 · 悬停列头看口径与公式</span>';
   }
 
   function renderSignalTable() {
@@ -5458,9 +5532,10 @@
       + `<div class="chips"><span class="flabel">板块</span>`
       + chip('全部', 'data-board', '', !S.signalBoard)
       + presentBoards(S.signals).map(([b, n]) => chip(`${b}（${n}）`, 'data-board', b, S.signalBoard === b)).join('')
-      + `</div>`;
+      + `</div>`
+      + `<div id="signalSortBar" class="sort-bar"></div>`;
 
-    $$('#signalFilter button').forEach(b => b.addEventListener('click', () => {
+    $$('#signalFilter button[data-type], #signalFilter button[data-grade], #signalFilter button[data-sub], #signalFilter button[data-board]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.type) S.signalFilter = b.dataset.type;
       if (b.dataset.grade !== undefined) S.signalGrade = b.dataset.grade;
       if (b.dataset.sub !== undefined) S.signalSub = b.dataset.sub;
@@ -5527,7 +5602,7 @@
     S.focusCode = null;
     S.memberStage = sec && sec.stage ? String(sec.stage) : 'all';   // 默认筛该行业当前阶段
     S.memberSub = ''; S.memberBoard = '';
-    S.memberSort = 'rs60'; S.memberOrder = 'desc';
+    S.memberSorts = DEFAULT_MEMBER_SORTS.map(c => ({ ...c }));
     switchTab('focus');
   }
 
@@ -5619,18 +5694,18 @@
       + chip('全部', 'data-mboard', '', !S.memberBoard)
       + presentBoards(d.members).map(([b, n]) => chip(`${b}（${n}）`, 'data-mboard', b, S.memberBoard === b)).join('')
       + `</div>`
-      + `<div class="chips"><span class="flabel">排序</span>`
+      + `<div class="chips"><span class="flabel">快捷排序</span>`
       + [['rs60', 'RS60'], ['chg', '涨跌幅'], ['dev250', '距年线'], ['stage', '阶段']]
-        .map(([k, t]) => chip(t, 'data-msort', k, S.memberSort === k && S.memberOrder === 'desc')).join('')
+        .map(([k, t]) => chip(t, 'data-msort', k,
+          S.memberSorts.length === 1 && S.memberSorts[0].key === k && S.memberSorts[0].order === 'desc')).join('')
       + `</div>`
-      + (FOCUS_CHIP_KEYS.includes(S.memberSort) && S.memberOrder === 'desc' ? ''
-        : `<div class="chips"><span class="flabel">表头排序：${he(FOCUS_SORT_LABEL[S.memberSort] || S.memberSort)} ${S.memberOrder === 'asc' ? '↑ 升序' : '↓ 降序'} · 点上方快捷项可复位</span></div>`);
+      + `<div id="memberSortBar" class="sort-bar"></div>`;
 
-    $$('#memberFilter button').forEach(b => b.addEventListener('click', () => {
+    $$('#memberFilter button[data-stage], #memberFilter button[data-msub], #memberFilter button[data-mboard], #memberFilter button[data-msort]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.stage !== undefined) S.memberStage = b.dataset.stage;
       if (b.dataset.msub !== undefined) S.memberSub = b.dataset.msub;
       if (b.dataset.mboard !== undefined) S.memberBoard = b.dataset.mboard;
-      if (b.dataset.msort !== undefined) { S.memberSort = b.dataset.msort; S.memberOrder = 'desc'; }
+      if (b.dataset.msort !== undefined) S.memberSorts = [{ key: b.dataset.msort, order: 'desc' }];
       renderMemberView();
     }));
 
@@ -5640,7 +5715,7 @@
       && (!S.memberSub || m.sub === S.memberSub)
       && (!S.memberBoard || boardOf(m.code) === S.memberBoard));
     // 表头排序 / 快捷 chips 共用同一状态：数值降序、文本升序，缺值沉底
-    rows = focusSorted(rows, S.memberSort, S.memberOrder);
+    rows = focusSorted(rows, S.memberSorts);
     // 当前选中的股票若被筛掉，自动落到第一条，避免右侧图和列表对不上
     if (!rows.some(r => r.code === S.focusCode)) S.focusCode = rows.length ? rows[0].code : null;
     if (!rows.length) {
@@ -5673,7 +5748,7 @@
       bindHoldCells('#memberTable');
     }
     $('#focusListTitle').innerHTML = `${d.name} · 成分股
-      <span class="hint">当前显示 ${rows.length} / ${d.analyzed} 只 · 未算出阶段 ${d.insufficient} 只（上市不足 250 日${d.unsupported_board ? `，其中北交所 ${d.unsupported_board} 只行情源暂无历史 K 线` : ''}）· 成分股源：${d.member_source === 'eastmoney' ? '东财申万全量' : '腾讯板块'} · 点表头排序 · 悬停列头看口径与公式</span>`;
+      <span class="hint">当前显示 ${rows.length} / ${d.analyzed} 只 · 未算出阶段 ${d.insufficient} 只（上市不足 250 日${d.unsupported_board ? `，其中北交所 ${d.unsupported_board} 只行情源暂无历史 K 线` : ''}）· 成分股源：${d.member_source === 'eastmoney' ? '东财申万全量' : '腾讯板块'} · 点表头：倒序→正序→取消，按点击先后多条件排序 · 悬停列头看口径与公式</span>`;
 
     if (S.focusCode) renderMemberChart();
     paintFocusSort();
@@ -9501,11 +9576,11 @@
 
   // ================= 异动 =================
   const MVS = { loaded: false, dates: [], data: null, tag: '全部', stage: 'all', board: 'all', date: null, code: null, detailShown: false,
-    sort: 'vol_ratio', order: 'desc',
+    sorts: DEFAULT_MV_SORTS.map(c => ({ ...c })),
     // 行业异动视角
     view: 'stock', ind: null, indName: '', iDir: 'all', iStage: 'all',
     indSort: 'n', indOrder: 'desc' };
-  const MV_TITLE_STOCK = '量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段/所属板块筛选 · 点「涨幅/量比/换手/RS60」表头排序 · 点行查看详情</span>';
+  const MV_TITLE_STOCK = '量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段/所属板块筛选 · 点表头：倒序→正序→取消，按点击先后多条件排序 · 点行查看详情</span>';
 
   async function renderMovesTab(force) {
     if (MVS.loaded && !force) { renderMvTable(); return; }
@@ -9577,7 +9652,8 @@
       + `<button data-mvboard="all" class="${MVS.board === 'all' ? 'active' : ''}">全部</button>`
       + presentBoards(tagBase).map(([b, n]) =>
           `<button data-mvboard="${b}" class="${MVS.board === b ? 'active' : ''}">${b}（${n}）</button>`).join('')
-      + `</div>`;
+      + `</div>`
+      + `<div id="mvSortBar" class="sort-bar"></div>`;
     $$('#mvTagFilter .chip[data-t]').forEach(b => b.onclick = () => {
       MVS.tag = b.dataset.t; renderMvChips(); renderMvTable();
     });
@@ -9596,24 +9672,29 @@
         .map(x => `<span class="pill mv-tag up" style="margin-left:4px">${x}</span>`).join('');
   };
 
-  // 表头排序：涨幅 / 量比 / 换手 / RS60，点一次降序、再点升序
+  // 表头排序：点表头按 倒序 → 正序 → 取消 推进，按点击先后决定多条件优先级
   function paintMvSort() {
-    $$('#tab-moves thead th[data-sort]').forEach(th => {
-      const on = th.dataset.sort === MVS.sort;
-      th.classList.toggle('active', on);
+    $$('#mvStockWrap thead th[data-sort]').forEach(th => {
+      const idx = MVS.sorts.findIndex(c => c.key === th.dataset.sort);
+      th.classList.toggle('active', idx >= 0);
       const i = th.querySelector('.sort-ind');
-      if (i) i.textContent = on ? (MVS.order === 'asc' ? '▲' : '▼') : '';
+      if (i) i.textContent = idx >= 0
+        ? (MVS.sorts[idx].order === 'asc' ? '▲' : '▼') + (MVS.sorts.length > 1 ? (idx + 1) : '') : '';
+      th.title = (MV_SORT_FIELDS[th.dataset.sort] || '')
+        + '。\n点表头：倒序 → 正序 → 取消；按点击先后决定多条件优先级';
+    });
+    renderSortBar('#mvSortBar', MVS.sorts, MV_SORT_FIELDS, DEFAULT_MV_SORTS, next => {
+      MVS.sorts = next;
+      renderMvTable();
     });
   }
 
   function bindMvSort() {
-    $$('#tab-moves thead th[data-sort]').forEach(th => {
+    $$('#mvStockWrap thead th[data-sort]').forEach(th => {
       if (th.__bound) return;
       th.__bound = true;
       th.addEventListener('click', () => {
-        const k = th.dataset.sort;
-        if (MVS.sort === k) MVS.order = MVS.order === 'desc' ? 'asc' : 'desc';
-        else { MVS.sort = k; MVS.order = 'desc'; }
+        MVS.sorts = applySortClick(MVS.sorts, th.dataset.sort);
         if (MVS.data) renderMvTable(); else paintMvSort();
       });
     });
@@ -9639,7 +9720,7 @@
     }
     renderMvDrillBar();
     $('#mvListTitle').innerHTML = MVS.ind
-      ? `${MVS.indName || ''} · 异动个股 <span class="hint">只需该行业内的异动股 · 点「涨幅/量比/换手/RS60」表头排序 · 点行看详情</span>`
+      ? `${MVS.indName || ''} · 异动个股 <span class="hint">只需该行业内的异动股 · 点表头：倒序→正序→取消，按点击先后多条件排序 · 点行看详情</span>`
       : MV_TITLE_STOCK;
     let rows = MVS.data.items.filter(r => {
       if (MVS.ind && r.ind_pt !== MVS.ind) return false;
@@ -9649,16 +9730,8 @@
       if (MVS.tag !== '全部') return r.tag === MVS.tag;
       return true;
     });
-    // 排序：表头点一次降序、再点升序；缺值的永远沉到末尾
-    const sk = MVS.sort, dir = MVS.order === 'asc' ? 1 : -1;
-    const miss = v => v === null || v === undefined || (typeof v === 'number' && Number.isNaN(v));
-    rows = rows.slice().sort((a, b) => {
-      const av = a[sk], bv = b[sk];
-      if (miss(av) && miss(bv)) return 0;
-      if (miss(av)) return 1;
-      if (miss(bv)) return -1;
-      return (av - bv) * dir;
-    });
+    // 多条件排序：按优先级逐列比较，缺值沉底
+    rows = multiSort(rows, MVS.sorts);
     paintMvSort();
     if (!rows.length) {
       $('#mvTable').innerHTML = '<tr><td colspan="12" class="empty">该筛选下没有异动股</td></tr>';
@@ -9856,7 +9929,7 @@
     const r = mvIndustryRows().find(x => x.code === pt);
     if (!r) return;
     MVS.view = 'industry'; MVS.ind = pt; MVS.indName = r.name;
-    MVS.tag = '全部'; MVS.stage = 'all'; MVS.sort = 'vol_ratio'; MVS.order = 'desc';
+    MVS.tag = '全部'; MVS.stage = 'all'; MVS.sorts = DEFAULT_MV_SORTS.map(c => ({ ...c }));
     MVS.code = r.hot ? r.hot.code : null;
     renderMvChips();
     renderMvTable();
