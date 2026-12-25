@@ -957,15 +957,20 @@ def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: 
 
 
 @app.get("/api/chart/{code}")
-def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
+def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
+          fq: str = "qfq"):
     """K 线图数据。
 
     period=day      → 原有日线（快照缓存 / 现场生成，含阶段带、信号、枢轴）
     period=week/month/year → 本地日K聚合的多周期K（见 engines/periods.py）
+    fq=qfq/bfq/hfq  → 前复权 / 不复权 / 后复权；阶段与买卖点始终按前复权计算，
+                      再按日期与复权比例对齐到当前口径，只改价格与均线。
 
     快照里已有的标的直接读文件；行业下钻点到的成分股没有预生成文件，
     这里改用公开行情接口现场抓 K 线并计算（约 0.3 秒），结果落盘缓存。
     """
+    if fq not in ("qfq", "bfq", "hfq"):
+        raise HTTPException(400, "fq 仅支持 qfq / bfq / hfq")
     # charts/pt*.json 每日被快照覆盖写。浏览器若启发式缓存住旧 JSON，
     # 图上仍是上一版 K 线，看起来就像「数据没更新 / 有断层」。
     response.headers["Cache-Control"] = "no-store"
@@ -993,7 +998,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
         return {"code": 0, "data": empty, "meta": _meta()}
     if period != "day":
         from engines.periods import build as build_period
-        d = build_period(code, period, name=_name_of(code))
+        d = build_period(code, period, name=_name_of(code), fq=fq)
         if not d:
             cn = {"week": "周", "month": "月", "year": "年"}.get(period, period)
             raise HTTPException(404, (
@@ -1002,7 +1007,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
                 "若是新上市标的，则历史交易日确实不足。"
             ))
         return {"code": 0, "data": d, "meta": _meta()}
-    d = _chart_data(code, refresh=bool(refresh))
+    d = _chart_data(code, refresh=bool(refresh), fq=fq)
     if not d:
         raise HTTPException(404, f"无 {code} 的图表数据（该标的尚未抓取历史K线，接口也未能取到）")
     return {"code": 0, "data": d, "meta": _meta()}
@@ -1077,13 +1082,14 @@ def _resolve_name(code: str) -> str | None:
     return None
 
 
-def _chart_data(code: str, refresh: bool = False) -> dict | None:
+def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | None:
     """读图表缓存；缓存落后于最新交易日或缺失时现场重算"""
     try:
         safe_slug(code, "股票代码")     # 拒绝 ..、斜杠等路径穿越输入
     except ValueError:
         return None
-    p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
+    fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
+    p = _chart_cache_path(code, fq)
     if os.path.exists(p) and not refresh:
         try:
             with open(p, encoding="utf-8") as f:
@@ -1094,18 +1100,19 @@ def _chart_data(code: str, refresh: bool = False) -> dict | None:
             market_date = (_load("market.json") or {}).get("date")
             fresh = not market_date or (d.get("dates") and d["dates"][-1] >= market_date)
             if fresh:
-                # 复权基准校验：除权后上游 qfq 会整体重算历史价，
+                # 复权基准校验：前/后复权在除权后上游会整体重算历史价，
                 # 若缓存只在尾部追加新 bar，就会留下「断崖式割裂」。
-                # 断层的缓存即使日期最新也不可用，强制现场全量重建。
-                if not str(code).lower().startswith("pt") and fq_break_date(
-                        d.get("dates"), d.get("bars"), code=code):
+                # 不复权本身自带除权跳空，不能套用该检测。
+                if (fq in ("qfq", "hfq") and not str(code).lower().startswith("pt")
+                        and fq_break_date(d.get("dates"), d.get("bars"), code=code)):
                     d = None
                 else:
+                    d.setdefault("fq", fq)
                     # 老缓存没有 turnover 字段时补一次（补到即写回，下次不再请求）
                     if not str(code).lower().startswith("pt"):
-                        _ensure_turnover(code, d)
+                        _ensure_turnover(code, d, fq)
                     return d
-    return _build_chart(code)
+    return _build_chart(code, fq=fq)
 
 
 def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
@@ -1190,11 +1197,17 @@ _TURNOVER_TRY: dict[str, float] = {}       # code → 上次尝试时间戳（�
 _TURNOVER_COOLDOWN = 600                   # 秒
 
 
-def _write_chart(code: str, d: dict) -> None:
+def _chart_cache_path(code: str, fq: str = "qfq") -> str:
+    """按复权口径隔离图缓存；qfq 沿用旧文件名以兼容存量。"""
+    return os.path.join(CHARTS, f"{safe_slug(code)}.json" if fq == "qfq"
+                        else f"{safe_slug(code)}_{fq}.json")
+
+
+def _write_chart(code: str, d: dict, fq: str = "qfq") -> None:
     """原子写回图表缓存（失败静默：缓存写不进去不该影响这次出图）。"""
     try:
         os.makedirs(CHARTS, exist_ok=True)
-        p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
+        p = _chart_cache_path(code, fq)
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
@@ -1212,7 +1225,7 @@ def _has_turnover(d: dict) -> bool:
     return any(x is not None for x in tr[-5:])
 
 
-def _ensure_turnover(code: str, d: dict) -> None:
+def _ensure_turnover(code: str, d: dict, fq: str = "qfq") -> None:
     """缓存 payload 缺换手率时自愈一次，补到就写回缓存。
 
     turnover 字段是后加的，早期生成的 charts/*.json 没有这一项，
@@ -1256,34 +1269,81 @@ def _ensure_turnover(code: str, d: dict) -> None:
     d["turnover"] = [m.get(dt) if m.get(dt) is not None
                      else (old[i] if i < len(old) else None)
                      for i, dt in enumerate(dates)]
-    _write_chart(code, d)
-    print(f"[chart] {code} 补换手率 {added} 根")
+    _write_chart(code, d, fq)
+    print(f"[chart] {code}:{fq} 补换手率 {added} 根")
 
 
-def _build_chart(code: str) -> dict | None:
+def _align_fq_signals(qrows, qseries, qpivots, qsigs, rows):
+    """把前复权算出的阶段/信号按日期对齐到指定复权口径（显示与计算解耦）。
+
+    判定始终用前复权，切换复权只调整图上价格与均线：同日价格按复权因子成比例
+    缩放，因此阶段带、买卖点日期与档位完全不变。
+    """
+    qmap = {r["date"]: r["close"] for r in qrows}
+    ratio = {r["date"]: r["close"] / qmap[r["date"]]
+             for r in rows if r["date"] in qmap and qmap[r["date"]]}
+    if not ratio:
+        return None
+
+    def scale(obj, keys):
+        k = ratio.get(obj.get("date"))
+        if not k:
+            return None
+        out = dict(obj)
+        for key in keys:
+            if out.get(key) is not None:
+                out[key] = round(float(out[key]) * k, 2)
+        return out
+
+    series = []
+    for x in qseries:
+        y = scale(x, ("close", "ma30", "ma60", "ma120", "ma250"))
+        if y:
+            series.append(y)
+    pivots = [y for p in qpivots if (y := scale(p, ("price", "atr20", "stop")))]
+    sigs = [y for s in qsigs if (y := scale(s, ("pivot", "price", "atr20", "stop")))]
+    return series, pivots, sigs
+
+
+def _build_chart(code: str, fq: str = "qfq") -> dict | None:
     """现场抓 K 线 → 补换手率 → 算阶段 → 产出图表 payload，并写缓存"""
     try:
         safe_slug(code, "股票代码")     # 写缓存文件名同样要过穿越校验
-        from datasource.base import clean_qfq_bars
-        bars, qsrc = clean_qfq_bars(code, 420, _src().fetch_kline, verbose=True)
+        fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
+        from datasource.base import clean_fq_bars
+        bars, qsrc = clean_fq_bars(code, 420, _src().fetch_kline, fq=fq, verbose=True)
         if not bars or qsrc == "unclean":
             return None
         _attach_turnover(code, bars)
         rows = bars
         bench = _bench()
-        series = compute_series(rows, bench, keep=len(rows))
-        if not series:
+        if fq == "qfq":
+            qrows = rows
+        else:
+            qrows, qsrc0 = clean_fq_bars(code, 420, _src().fetch_kline, fq="qfq", verbose=True)
+            if not qrows or qsrc0 == "unclean":
+                return None
+        qseries = compute_series(qrows, bench, keep=len(qrows))
+        if not qseries:
             return None
-        pivots, sigs = scan(rows, series)
+        qpivots, qsigs = scan(qrows, qseries)
+        if fq == "qfq":
+            series, pivots, sigs = qseries, qpivots, qsigs
+        else:
+            aligned = _align_fq_signals(qrows, qseries, qpivots, qsigs, rows)
+            if not aligned:
+                return None
+            series, pivots, sigs = aligned
         name = _name_of(code)
         if name == code:
             # 从成分股快照里补名字（一次扫描所有行业索引太重，只查已缓存的行业文件）
             name = _find_member_name(code) or code
         d = chart_payload(code, name, rows, series, pivots, sigs)
-        _write_chart(code, d)
+        d["fq"] = fq
+        _write_chart(code, d, fq)
         return d
     except Exception as e:  # 网络异常不应该把整个接口打成 500
-        print(f"[chart] {code} 现场生成失败：{e}")
+        print(f"[chart] {code}:{fq} 现场生成失败：{e}")
         return None
 
 

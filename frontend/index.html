@@ -1311,6 +1311,17 @@
     background:transparent;border:0;color:var(--muted);transition:color .15s,background .15s}
   .chart-modes button:hover{color:#b9d3ff}
   .chart-modes button.active{background:rgba(77,141,255,.22);color:#cfe0ff}
+  .chart-fq{display:flex;gap:2px;margin-left:6px;padding:1px;border-radius:8px;
+    background:rgba(26,34,48,.86);border:1px solid var(--line)}
+  .chart-fq button{font-size:10px;line-height:16px;padding:1px 7px;border-radius:6px;cursor:pointer;
+    background:transparent;border:0;color:var(--muted);transition:color .15s,background .15s}
+  .chart-fq button:hover{color:#b9d3ff}
+  .chart-fq button.active{background:rgba(77,141,255,.22);color:#cfe0ff}
+  .chart-fq-note{font-size:10px;color:var(--muted);margin-left:6px;white-space:nowrap}
+  html[data-theme="light"] .chart-fq{background:rgba(255,255,255,.96);border-color:var(--line)}
+  html[data-theme="light"] .chart-fq button{color:#5f5248}
+  html[data-theme="light"] .chart-fq button:hover{color:#c2520a}
+  html[data-theme="light"] .chart-fq button.active{background:rgba(255,107,26,.12);color:#c2520a}
   /* ===== 日K 下方的当日分时子图 ===== */
   .chart-sub{margin-top:6px;padding-top:2px;border-top:1px solid var(--line)}
   .chart-sub[hidden]{display:none}
@@ -3663,6 +3674,9 @@
         t.classList.toggle('active', !!SUB.on);
         t.textContent = SUB.on ? '当日分时 ▾' : '当日分时';
       }
+      wrap.querySelectorAll('.chart-fq button').forEach(b => {
+        b.classList.toggle('active', b.dataset.fq === CHART_FQ);
+      });
     });
   }
 
@@ -3670,6 +3684,9 @@
     const lid = CHART_LEGEND[elId];
     const el = lid && $('#' + lid);
     if (!el) return;
+    const fqNote = CHART_FQ === 'hfq'
+      ? '<span style="color:#ffb347">后复权：最新价≠现价</span>'
+      : (CHART_FQ === 'bfq' ? '<span style="color:var(--muted)">不复权</span>' : '');
     if (mode === 'intraday') {
       el.innerHTML = `<span><i style="background:#ff5c5c"></i>价格（随涨跌变色）</span>`
         + `<span><i style="background:#e8c46a"></i>均价</span>`
@@ -3679,10 +3696,11 @@
       el.innerHTML = `<span><i style="background:#2456c8"></i>${he(d.ma_note || d.period_name || d.period)}</span>`
         + `<span style="color:var(--muted)">由${he(d.day_source || '本地日K')}聚合 ${d.range ? d.range[0] + ' ~ ' + d.range[1] : '—'}`
         + `（日K ${d.day_bars_n} 根 → ${(d.period_name || '')} ${d.dates.length} 根）</span>`
+        + fqNote
         + (d.short_history ? '<span style="color:#ffb347">历史偏短，该周期参考价值有限</span>' : '');
     } else if (d && d.bands) {
       const extra = (CHART_CTX[elId] || {}).opt && CHART_CTX[elId].opt.legendExtra || '';
-      el.innerHTML = legendHtml(d) + extra;
+      el.innerHTML = legendHtml(d) + extra + fqNote;
     } else if (!d) {
       el.innerHTML = '';                // 周期K取不到时别留着上一张日K的图例误导
     }
@@ -3695,12 +3713,12 @@
     if (ctx.mode === 'kline') {
       let d = ctx.d;
       if (ctx.period && ctx.period !== 'day') {
-        // 周/月/年：从后端按本地日K聚合取数
-        d = ctx.code ? await chartOfPeriod(ctx.code, ctx.period) : null;
+        // 周/月/年：从后端按本地日K聚合取数（跟随当前复权口径）
+        d = ctx.code ? await chartOfPeriod(ctx.code, ctx.period, CHART_FQ) : null;
         if (S.chartsInst[elId] !== inst) return;      // 加载期间图位被重画，丢弃
         if (!d) {
           const pn = { week: '周K', month: '月K', year: '年K' }[ctx.period] || '周期K';
-          const why = PERIOD_ERR.get((ctx.code || '') + '|' + ctx.period)
+          const why = PERIOD_ERR.get((ctx.code || '') + '|' + ctx.period + '|' + CHART_FQ)
             || '该标的暂无可用于聚合的日K数据，请先在日K视图打开一次';
           inst.clear();
           inst.setOption({ animation: false, backgroundColor: 'transparent',
@@ -3709,6 +3727,18 @@
                      textStyle: { color: CHART.axisText(), fontSize: 13, fontWeight: 400 },
                      subtextStyle: { color: CHART.axisText(), fontSize: 11, width: 340,
                                      overflow: 'break', lineHeight: 18 } } });
+          switchLegend(elId, 'kline', null);
+          return;
+        }
+      } else if (CHART_FQ !== 'qfq') {
+        // 前复权用已有快照；不复权/后复权按需取对应口径
+        d = ctx.code ? await chartOfFq(ctx.code, CHART_FQ) : null;
+        if (S.chartsInst[elId] !== inst) return;
+        if (!d) {
+          inst.clear();
+          inst.setOption({ animation: false, backgroundColor: 'transparent',
+            title: { text: FQ_LABEL[CHART_FQ] + ' 数据不可用', left: 'center', top: 'middle',
+                     textStyle: { color: CHART.axisText(), fontSize: 13, fontWeight: 400 } } });
           switchLegend(elId, 'kline', null);
           return;
         }
@@ -3750,21 +3780,33 @@
     syncModeBtns(elId);
   }
 
-  // ---- 周期切换（日K / 周 / 月 / 年）----
-  const PERIOD_CACHE = new Map();          // `${code}|${period}` → payload（切回不重复请求）
+  // ---- 周期切换（日K / 周 / 月 / 年）与复权切换 ----
+  const PERIOD_CACHE = new Map();          // `${code}|${period}|${fq}` → payload（切回不重复请求）
   const PERIOD_ERR = new Map();            // 失败原因，空态里显示给用户
-  async function chartOfPeriod(code, period) {
-    const key = code + '|' + period;
+  const FQ_CACHE = new Map();              // `${code}|${fq}` → 日K payload
+  async function chartOfPeriod(code, period, fq) {
+    fq = FQ_ORDER.includes(fq) ? fq : 'qfq';
+    const key = code + '|' + period + '|' + fq;
     if (PERIOD_CACHE.has(key)) return PERIOD_CACHE.get(key);
     let v = null;
     try {
-      v = await api('/api/chart/' + encodeURIComponent(code) + '?period=' + period);
+      v = await api('/api/chart/' + encodeURIComponent(code) + '?period=' + period + '&fq=' + fq);
     } catch (e) {
       v = null;
       PERIOD_ERR.set(key, (e && e.message) || '周期K数据加载失败');
     }
     // 只在成功时缓存：取数失败（网络抖动/首次尚未缓存日K）允许下次重试
     if (v) { PERIOD_CACHE.set(key, v); PERIOD_ERR.delete(key); }
+    return v;
+  }
+  async function chartOfFq(code, fq) {
+    const key = code + '|' + fq;
+    if (FQ_CACHE.has(key)) return FQ_CACHE.get(key);
+    let v = null;
+    try {
+      v = await api('/api/chart/' + encodeURIComponent(code) + '?fq=' + fq);
+      if (v) FQ_CACHE.set(key, v);
+    } catch (e) { v = null; }
     return v;
   }
 
@@ -3775,6 +3817,17 @@
     if (period !== 'day') subHide(elId);    // 当日分时子图只在日K口径下有意义
     paintChart(elId);
     syncModeBtns(elId);
+  }
+
+  function setChartFq(fq) {
+    if (!FQ_ORDER.includes(fq) || fq === CHART_FQ) return;
+    CHART_FQ = fq;
+    try { localStorage.setItem('astock_chart_fq', fq); } catch (e) { /* ignore */ }
+    syncModeBtns();
+    Object.keys(CHART_CTX).forEach(id => {
+      const wrap = document.querySelector(`.chartwrap[data-fs-id="${id}"]`);
+      if (wrap && wrap.querySelector('.chart-fq')) paintChart(id);
+    });
   }
 
   // ================= 当日分时子图 =================
@@ -13104,6 +13157,13 @@
   const PERIOD_HOSTS = ['focusChart', 'mvChart', 'holdingChart', 'sectorChart', 'dgChart'];
   // 调试/分享钩子：URL 带 #period=week|month|year 时，图位初始即用该周期
   const INIT_PERIOD = (location.hash.match(/period=(week|month|year)/) || [])[1] || null;
+  // K 线复权口径：默认前复权，用户可自行切换并记住选择（阶段/买卖点始终按前复权算）
+  const FQ_ORDER = ['qfq', 'bfq', 'hfq'];
+  const FQ_LABEL = { qfq: '前复权', bfq: '不复权', hfq: '后复权' };
+  let CHART_FQ = (() => {
+    const v = localStorage.getItem('astock_chart_fq');
+    return FQ_ORDER.includes(v) ? v : 'qfq';
+  })();
 
   function setupChartFullscreen() {
     FS_HOSTS.forEach(cfg => {
@@ -13156,6 +13216,19 @@
           }
         }));
         toolbar.appendChild(modes);
+        // 复权切换仅个股图位提供；板块指数没有复权概念
+        if (cfg.id !== 'sectorChart') {
+          const fqbar = document.createElement('div');
+          fqbar.className = 'chart-fq';
+          fqbar.innerHTML = FQ_ORDER.map(f =>
+            `<button type="button" data-fq="${f}" title="${FQ_LABEL[f]}" class="${f === CHART_FQ ? 'active' : ''}">${FQ_LABEL[f]}</button>`
+          ).join('');
+          fqbar.querySelectorAll('button').forEach(b => b.addEventListener('click', e => {
+            e.preventDefault(); e.stopPropagation();
+            setChartFq(b.dataset.fq);
+          }));
+          toolbar.appendChild(fqbar);
+        }
         // 日K 下方的当日分时子图（默认隐藏，随手可开关）
         const sub = document.createElement('div');
         sub.className = 'chart-sub';

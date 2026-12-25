@@ -47,7 +47,19 @@ RAW_KLINE = os.path.join(DATA_DIR, "raw", "klines.json")
 EXTRA_KLINE = os.path.join(DATA_DIR, "raw", "klines_extra.json")
 CHARTS = os.path.join(DATA_DIR, "snapshot", "charts")
 
+
+def extra_path(fq: str = "qfq") -> str:
+    """按复权口径隔离在线补齐缓存；qfq 沿用旧文件名以兼容存量。"""
+    return EXTRA_KLINE if fq == "qfq" else os.path.join(
+        DATA_DIR, "raw", f"klines_extra_{fq}.json")
+
+
+def chart_path(code: str, fq: str = "qfq") -> str:
+    """按复权口径隔离图缓存；qfq 沿用旧文件名以兼容存量。"""
+    return os.path.join(CHARTS, f"{code}.json" if fq == "qfq" else f"{code}_{fq}.json")
+
 VALID = ("week", "month", "year")
+FQ_ORDER = ("qfq", "bfq", "hfq")
 MA_KEYS = ["ma30", "ma60", "ma120", "ma250"]
 MA_PARAMS = {
     "week": (5, 10, 20, 60),
@@ -106,13 +118,13 @@ def _from_nodes(nodes) -> list[dict]:
     return out
 
 
-def _from_chart_cache(code: str) -> list[dict]:
+def _from_chart_cache(code: str, fq: str = "qfq") -> list[dict]:
     """图表缓存的 dates/bars/volumes 反解回标准 bar。
 
     chart_payload 的 bars 列序是 [open, close, low, high]（不是 OHLC 常规序），
     这里必须按这个顺序拆，否则收盘会取到最高价。
     """
-    p = os.path.join(CHARTS, f"{code}.json")
+    p = chart_path(code, fq)
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
@@ -144,17 +156,18 @@ def _from_chart_cache(code: str) -> list[dict]:
     return out
 
 
-def _candidates(code: str) -> list[tuple[list[dict], str]]:
-    """[(日K, 来源说明)]，调用方取根数最多的一路"""
+def _candidates(code: str, fq: str = "qfq") -> list[tuple[list[dict], str]]:
+    """[(日K, 来源说明)]，调用方取根数最多的一路；三级源全部按 fq 隔离。"""
     out = []
-    v = _raw_all().get(code)
-    nodes = v.get("nodes") if isinstance(v, dict) else v
-    b = _from_nodes(nodes)
-    if b:
-        out.append((b, "每日批量日K库"))
+    if fq == "qfq":
+        v = _raw_all().get(code)
+        nodes = v.get("nodes") if isinstance(v, dict) else v
+        b = _from_nodes(nodes)
+        if b:
+            out.append((b, "每日批量日K库"))
 
     try:
-        with open(EXTRA_KLINE, encoding="utf-8") as f:
+        with open(extra_path(fq), encoding="utf-8") as f:
             ex = json.load(f)
         ev = ex.get(code)
         enodes = ev.get("nodes") if isinstance(ev, dict) else ev
@@ -164,46 +177,41 @@ def _candidates(code: str) -> list[tuple[list[dict], str]]:
     except Exception:
         pass
 
-    b = _from_chart_cache(code)
+    b = _from_chart_cache(code, fq)
     if b:
         out.append((b, "个股日K图缓存"))
     return out
 
 
-def _save_extra(code: str, bars: list[dict]) -> None:
+def _save_extra(code: str, bars: list[dict], fq: str = "qfq") -> None:
+    p = extra_path(fq)
     with _EXTRA_LOCK:
         try:
-            with open(EXTRA_KLINE, encoding="utf-8") as f:
+            with open(p, encoding="utf-8") as f:
                 d = json.load(f)
         except Exception:
             d = {}
-        d[code] = {"nodes": bars, "bars_n": len(bars)}
-        os.makedirs(os.path.dirname(EXTRA_KLINE), exist_ok=True)
-        tmp = EXTRA_KLINE + ".tmp"
+        d[code] = {"nodes": bars, "bars_n": len(bars), "fq": fq}
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, EXTRA_KLINE)
+        os.replace(tmp, p)
 
 
-def _fetch_long(code: str) -> list[dict] | None:
-    """现场补长历史日K。腾讯 qfq 与日K图同口径但常被 501 限流，
-    所以优先走新浪直连（实测 640 根约 0.2 秒），失败再退回 datasource 的降级链。
+def _fetch_long(code: str, fq: str = "qfq") -> list[dict] | None:
+    """现场补长历史日K，统一走同源复权守门。
+
+    腾讯 qfq 与日K图同口径但常被 501 限流；clean_fq_bars 在腾讯失败时切
+    Tushare 同口径，绝不落新浪不复权，避免周/月/年 K 与日 K 口径分叉。
     """
     from datasource import tencent as _tx
+    from datasource.base import clean_fq_bars
     try:
-        b = _tx._sina_kline(code, 640)          # 不复权，成交量单位是「股」
-        if b and len(b) > MIN_BARS:
-            bars = _from_nodes(b)
-            for x in bars:                      # 统一成「手」，与腾讯源口径一致
-                x["volume"] = (x.get("volume") or 0) / 100
-            _fill_turnover(code, bars)
-            return bars
-    except Exception:
-        pass
-    try:
-        b = (_tx.TencentSource().fetch_kline([code], 640) or {}).get(code)
-        if b and len(b) > MIN_BARS:
-            bars = _from_nodes(b)
+        bars, source = clean_fq_bars(code, 640, _tx.TencentSource(verbose=False).fetch_kline, fq=fq)
+        if source == "unclean":
+            return None
+        if bars and len(bars) > MIN_BARS:
             _fill_turnover(code, bars)
             return bars
     except Exception:
@@ -215,7 +223,7 @@ _FILLED_TURNOVER: dict[str, float] = {}
 _FILL_LOCK = threading.Lock()
 
 
-def _fill_turnover(code: str, bars: list[dict]) -> None:
+def _fill_turnover(code: str, bars: list[dict], fq: str = "qfq") -> None:
     """补日 K 换手率，供周/月/年 K 的 tooltip 显示（原地改 + 写回缓存）。
 
     三级日 K 源（批量库 / extra / 图表缓存）都可能没有换手率；只有东财 f61 有，
@@ -247,54 +255,54 @@ def _fill_turnover(code: str, bars: list[dict]) -> None:
     except Exception:
         n = 0
     if n > 0:
-        _save_extra(code, bars)      # 回填缓存，后续不再请求东财
+        _save_extra(code, bars, fq)  # 回填缓存，后续不再请求东财
 
 
-def _ensure_long(code: str) -> list[dict] | None:
+def _ensure_long(code: str, fq: str = "qfq") -> list[dict] | None:
     """历史太短时补一次长日K；带进程内冷却、硬超时与落盘，绝不让前端干等。
 
-    腾讯 501 限流时 datasource 会自动降级到新浪；pt 板块代码在线接口取不到
-    有效序列，直接跳过（它们本来就在批量池里）。
+    按 (code, fq) 独立冷却；pt 板块代码在线接口取不到有效序列，直接跳过。
     """
     if code.startswith("pt"):
         return None
     import time
     now = time.time()
+    key = f"{code}:{fq}"
     with _TRIED_LOCK:
-        if now - _TRIED_ONLINE.get(code, 0) < RETRY_COOLDOWN:
+        if now - _TRIED_ONLINE.get(key, 0) < RETRY_COOLDOWN:
             return None
-        _TRIED_ONLINE[code] = now
+        _TRIED_ONLINE[key] = now
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        bars = pool.submit(_fetch_long, code).result(timeout=ONLINE_TIMEOUT)
+        bars = pool.submit(_fetch_long, code, fq).result(timeout=ONLINE_TIMEOUT)
     except Exception as e:
-        print(f"[periods] {code} 在线补齐失败（用现有日K继续）：{type(e).__name__}: {e}")
+        print(f"[periods] {code}:{fq} 在线补齐失败（用现有日K继续）：{type(e).__name__}: {e}")
         bars = None
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     if bars and len(bars) > MIN_BARS:
-        _save_extra(code, bars)
-        print(f"[periods] {code} 在线补齐历史日K {len(bars)} 根")
+        _save_extra(code, bars, fq)
+        print(f"[periods] {code}:{fq} 在线补齐历史日K {len(bars)} 根")
         return bars
     return None
 
 
-def _load_day(code: str) -> tuple[list[dict] | None, str]:
-    """返回 (日K, 来源)；三级回退 + 短历史在线补长"""
-    cands = _candidates(code)
+def _load_day(code: str, fq: str = "qfq") -> tuple[list[dict] | None, str]:
+    """返回 (日K, 来源)；三级回退 + 短历史在线补长，全程按 fq 隔离"""
+    cands = _candidates(code, fq)
     if not cands:
         # 连图表缓存都没有（首次直接用 #period= 钩子打开）→ 只能现场抓
-        long_bars = _ensure_long(code)
+        long_bars = _ensure_long(code, fq)
         if long_bars:
             return long_bars, "在线补齐的历史日K"
         return None, ""
     bars, source = max(cands, key=lambda x: len(x[0]))
     if len(bars) < LONG_ENOUGH:
-        long_bars = _ensure_long(code)
+        long_bars = _ensure_long(code, fq)
         if long_bars and len(long_bars) > len(bars):
             bars, source = long_bars, "在线补齐的历史日K"
     if bars and len(bars) >= MIN_BARS:
-        _fill_turnover(code, bars)   # 兜底：旧缓存无换手率时补一次并写回
+        _fill_turnover(code, bars, fq)   # 兜底：旧缓存无换手率时补一次并写回
     return (bars, source) if bars and len(bars) >= MIN_BARS else (None, source)
 
 
@@ -353,7 +361,7 @@ def aggregate(bars: list[dict], period: str) -> list[dict]:
     return out
 
 
-def build(code: str, period: str, name: str | None = None) -> dict | None:
+def build(code: str, period: str, name: str | None = None, fq: str = "qfq") -> dict | None:
     """产出与前端 klineOption 兼容的周期K payload。
 
     bands/signals/pivots 留空：温斯坦阶段与买卖点是日线口径，周期K上不硬套；
@@ -361,16 +369,17 @@ def build(code: str, period: str, name: str | None = None) -> dict | None:
     """
     if period not in VALID:
         return None
+    fq = fq if fq in FQ_ORDER else "qfq"
     if not name or name == code:
         # 异动页下钻出来的成分股不在名称索引里，从日K图缓存补中文名
         try:
-            with open(os.path.join(CHARTS, f"{code}.json"), encoding="utf-8") as f:
+            with open(chart_path(code, "qfq"), encoding="utf-8") as f:
                 cn = (json.load(f) or {}).get("name")
             if cn and cn != code:
                 name = cn
         except Exception:
             pass
-    bars_day, source = _load_day(code)
+    bars_day, source = _load_day(code, fq)
     if not bars_day:
         return None
     bars_day = _norm_volume(bars_day)
@@ -392,6 +401,7 @@ def build(code: str, period: str, name: str | None = None) -> dict | None:
     return {
         "code": code,
         "name": name or code,
+        "fq": fq,
         "period": period,
         "period_name": PERIOD_NAME[period],
         "dates": [b["date"] for b in agg],

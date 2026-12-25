@@ -230,10 +230,12 @@ def stock_bars(code: str, limit: int = 420, end: str | None = None,
                     for r in adj}
             if amap:
                 cur = amap.get(str(rows[-1].get("trade_date"))) or 1.0
+                first = amap.get(str(rows[0].get("trade_date"))) or 1.0
                 mode = (fq or "").lower()
+                base = cur if mode == "qfq" else first
                 for r in rows:
                     factor = amap.get(str(r.get("trade_date"))) or 1.0
-                    rel = (factor / cur) if mode == "qfq" else (factor / cur)
+                    rel = factor / base
                     for k in ("open", "high", "low", "close"):
                         if r.get(k) is not None:
                             r[k] = round(float(r[k]) * rel, 4)
