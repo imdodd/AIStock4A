@@ -289,6 +289,15 @@ def main(argv=None) -> int:
         run([sys.executable, "-m", "jobs.build_research"], fh,
             "⑨ 生成 / 巡检个股研究档案")
 
+    # ⑩ 盘后买点推送：取 ⑦ 当日买点 + ⑦b 买点评测，按用户订阅发邮件 / Webhook。
+    #     只读取现成结果、按「日期+owner+通道」去重；SMTP 或网络失败只记日志，
+    #     不影响 EOD 主流程与退出码。
+    if skip_fetch:
+        log("○ 跳过盘后消息推送（--skip-fetch 离线模式）", fh)
+    else:
+        run([sys.executable, "-m", "jobs.send_daily_notify"], fh,
+            "⑩ 盘后买点推送（邮件 / Webhook）")
+
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()
     return 0 if fetch_ok else 1

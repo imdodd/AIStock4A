@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人信息与消息推送 · 股票跟踪分析平台</title>
+<script>
+  try { var __t = localStorage.getItem('astock_theme'); if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t; } catch (e) {}
+</script>
+<style>
+:root{
+  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
+  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8; --violet:#a78bfa;
+  --amber:#ffc069; --ok:#45d6c8; --err:#ff7a8a;
+}
+html[data-theme="light"]{
+  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
+  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52; --violet:#b6551a;
+  --amber:#b26a00; --ok:#0b7a52; --err:#e0392b; color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent)}
+.wrap{max-width:920px;margin:0 auto;padding:22px 20px 40px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.4px}
+h1 span{color:var(--violet)}
+.badge{font-size:11px;padding:3px 10px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
+.badge.on{color:var(--ok);border-color:rgba(69,214,200,.4);background:rgba(69,214,200,.1)}
+.badge.off{color:var(--amber);border-color:rgba(255,192,105,.35);background:rgba(255,192,105,.08)}
+.grow{flex:1}
+button{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 15px;cursor:pointer;font-size:12px;font-family:inherit}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button.primary{background:linear-gradient(135deg,rgba(90,169,255,.28),rgba(167,139,250,.25));border-color:rgba(90,169,255,.55);font-weight:650}
+button.primary:hover{color:#fff}
+button.test{background:rgba(69,214,200,.12);border-color:rgba(69,214,200,.4);color:var(--cyan);font-weight:600}
+button.test:hover{color:#fff;background:rgba(69,214,200,.25)}
+button:disabled{opacity:.5;cursor:not-allowed}
+a{color:var(--blue);text-decoration:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:14px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.card-head h2{font-size:14px;margin:0;font-weight:700}
+.card-head h2::before{content:"";width:3px;height:15px;border-radius:2px;background:var(--blue);display:inline-block;margin-right:8px;vertical-align:-2px}
+.card:nth-of-type(2) .card-head h2::before{background:var(--violet)}
+.card:nth-of-type(3) .card-head h2::before{background:var(--cyan)}
+.desc{color:var(--sub);font-size:11.5px;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:11px;color:var(--sub);margin-bottom:5px}
+label b{color:var(--txt);font-weight:600}
+input,select{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12.5px;font-family:inherit;outline:none}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(90,169,255,.12)}
+input::placeholder{color:var(--sub);opacity:.7}
+.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.hint{color:var(--sub);font-size:11px}
+.msg{font-size:12px;margin-top:10px;min-height:18px}
+.msg.ok{color:var(--ok)} .msg.err{color:var(--err)}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--txt);cursor:pointer;user-select:none}
+.switch input{width:auto;accent-color:var(--blue);cursor:pointer}
+.safe{border:1px solid rgba(255,192,105,.28);background:rgba(255,192,105,.06);border-radius:10px;padding:12px 15px;font-size:11.5px;color:var(--sub);line-height:1.75}
+.safe b{color:var(--amber)}
+code{background:var(--card2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:11px}
+.hidden{display:none!important}
+@media(max-width:600px){.wrap{padding:14px 12px 30px}.card{padding:15px 14px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>个人信息 <span>· 消息推送</span></h1>
+    <span class="badge" id="modeBadge">加载中…</span>
+    <div class="grow"></div>
+    <button type="button" id="backBtn">← 返回主界面</button>
+  </header>
+
+  <section class="card">
+    <div class="card-head"><h2>收件邮箱</h2><span class="badge off" id="emailStatus">未开启</span></div>
+    <p class="desc">盘后 EOD 完成后，把当天出现买点的股票汇总发到你的邮箱（0 只买点也会发「今日无买点」）。填好邮箱并点「发送测试邮件」成功后自动开启，可随时手动关闭。</p>
+    <div class="grid">
+      <div>
+        <label>接收邮箱 <b>EMAIL</b></label>
+        <input id="email" type="email" placeholder="name@gmail.com" autocomplete="email"/>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <label class="switch"><input type="checkbox" id="emailOn"/> 开启邮件推送</label>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="test" id="emailTestBtn">发送测试邮件</button>
+      <button type="button" class="primary" id="emailSaveBtn">保存设置</button>
+      <span class="hint" id="emailHint"></span>
+    </div>
+    <div class="msg" id="emailMsg"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Webhook 推送</h2><span class="badge off" id="webhookStatus">未开启</span></div>
+    <p class="desc">也可以把同一份盘后买点简报推到飞书、钉钉、企业微信或自建服务，与邮箱可同时开启。</p>
+    <div class="grid">
+      <div>
+        <label>目标平台 <b>PLATFORM</b></label>
+        <select id="webhookType"></select>
+      </div>
+      <div>
+        <label>Webhook 地址 <b>HTTPS URL</b></label>
+        <input id="webhook" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."/>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <label class="switch"><input type="checkbox" id="webhookOn"/> 开启 Webhook 推送</label>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="test" id="webhookTestBtn">发送测试消息</button>
+      <button type="button" class="primary" id="webhookSaveBtn">保存设置</button>
+      <span class="hint" id="webhookHint"></span>
+    </div>
+    <div class="msg" id="webhookMsg"></div>
+  </section>
+
+  <section class="card hidden" id="smtpCard">
+    <div class="card-head"><h2>发件邮箱服务（SMTP）</h2><span class="badge off" id="smtpStatus">未配置</span></div>
+    <p class="desc">管理员配置系统用哪个邮箱发信。默认 Gmail：<code>smtp.gmail.com:465</code> + SSL，需在 Google 账号开启两步验证并生成 16 位「应用专用密码」，不要用登录密码。也支持 QQ / 163 / 企业邮等任意 SMTP。</p>
+    <div class="grid">
+      <div><label>SMTP 主机 <b>HOST</b></label><input id="smtpHost" placeholder="smtp.gmail.com"/></div>
+      <div><label>端口 <b>PORT</b></label><input id="smtpPort" type="number" placeholder="465"/></div>
+      <div><label>发件账号 <b>USER</b></label><input id="smtpUser" placeholder="you@gmail.com"/></div>
+      <div><label>应用专用密码 <b>PASSWORD</b></label><input id="smtpPass" type="password" placeholder="留空表示沿用已保存密码"/></div>
+      <div><label>发件人名称</label><input id="smtpFrom" placeholder="A股复盘分析平台"/></div>
+      <div><label>系统访问地址 <b>BASE URL</b>（用于邮件详情按钮）</label><input id="smtpBase" placeholder="https://www.aistock4a.online"/></div>
+      <div style="display:flex;align-items:flex-end"><label class="switch"><input type="checkbox" id="smtpSsl"/> 使用 SSL（465 端口必选）</label></div>
+    </div>
+    <div class="actions">
+      <button type="button" class="test" id="smtpTestBtn">发送测试邮件</button>
+      <button type="button" class="primary" id="smtpSaveBtn">保存邮箱服务</button>
+      <span class="hint" id="smtpHint"></span>
+    </div>
+    <div class="msg" id="smtpMsg"></div>
+  </section>
+
+  <div class="safe">
+    <b>隐私与安全</b>：收件邮箱与 Webhook 地址按账号隔离，仅本人可见；SMTP 密码只写入服务器
+    <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，
+    只允许管理员或本机修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。
+  </div>
+</div>
+<script src="/static/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const API_BASE = (() => {
+  const q = new URLSearchParams(location.search).get('api');
+  const raw = q || localStorage.getItem('astock_api_base') || '';
+  if (!raw) return '';
+  try { const u = new URL(raw, location.href); if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin; } catch (e) {}
+  return '';
+})();
+const authHeaders = () => (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+async function post(path, body) {
+  const r = await fetch(API_BASE + path, {
+    method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, authHeaders()),
+    body: JSON.stringify(body || {})
+  });
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(d.detail || d.message || ('HTTP ' + r.status));
+  return d;
+}
+const msg = (id, text, ok) => { const el = $(id); el.textContent = text || ''; el.className = 'msg ' + (ok ? 'ok' : 'err'); };
+const badge = (id, on, textOn, textOff) => {
+  const el = $(id); el.className = 'badge ' + (on ? 'on' : 'off'); el.textContent = on ? textOn : textOff;
+};
+
+function paintProfile(p) {
+  $('email').value = '';
+  $('email').placeholder = p.has_email ? ('已保存：' + p.email + '（修改请重新输入）') : 'name@gmail.com';
+  $('emailHint').textContent = p.has_email ? ('已保存：' + p.email + (p.email_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
+  $('emailOn').checked = !!p.email_on;
+  badge('emailStatus', p.email_on, '已开启', p.has_email ? '已关闭' : '未配置');
+
+  $('webhookType').innerHTML = (p.webhook_types || []).map(x =>
+    `<option value="${x.value}">${x.label}</option>`).join('');
+  $('webhookType').value = p.webhook_type || 'feishu';
+  $('webhook').placeholder = p.has_webhook ? ('已保存：' + p.webhook + '（修改请重新输入）') : 'https://open.feishu.cn/open-apis/bot/v2/hook/...';
+  $('webhookHint').textContent = p.has_webhook ? ('已保存：' + p.webhook + (p.webhook_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
+  $('webhookOn').checked = !!p.webhook_on;
+  badge('webhookStatus', p.webhook_on, '已开启', p.has_webhook ? '已关闭' : '未配置');
+  $('modeBadge').textContent = p.smtp_ready ? '发件服务已就绪' : '等待配置发件邮箱服务';
+}
+
+function paintSmtp(c) {
+  $('smtpHost').value = c.host || '';
+  $('smtpPort').value = c.port || 465;
+  $('smtpUser').value = c.user || '';
+  $('smtpPass').value = '';
+  $('smtpPass').placeholder = c.has_password ? '已保存密码（留空沿用）' : '16 位应用专用密码';
+  $('smtpFrom').value = c.from_name || '';
+  $('smtpBase').value = c.base_url || '';
+  $('smtpSsl').checked = !!c.ssl;
+  $('smtpHint').textContent = c.user ? ('当前发件账号：' + c.user) : '';
+  badge('smtpStatus', c.ready, '已就绪', c.has_password ? '待完善' : '未配置');
+}
+
+async function load() {
+  try {
+    const p = await post('/api/notify/profile');
+    paintProfile(p.data || {});
+  } catch (e) { msg('emailMsg', '加载个人信息失败：' + e.message, false); }
+  try {
+    const c = await post('/api/notify/config/state');
+    $('smtpCard').classList.remove('hidden');
+    paintSmtp(c.data || {});
+  } catch (e) { $('smtpCard').classList.add('hidden'); }
+}
+$('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.href = '/'; };
+
+$('emailSaveBtn').onclick = async () => {
+  try {
+    const d = await post('/api/notify/profile/save', { email: $('email').value.trim(), email_on: $('emailOn').checked });
+    paintProfile(d.data || {}); msg('emailMsg', d.message || '邮箱设置已保存', true);
+  } catch (e) { msg('emailMsg', e.message, false); }
+};
+$('emailTestBtn').onclick = async () => {
+  const btn = $('emailTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
+  try {
+    const d = await post('/api/notify/test', { channel: 'email', email: $('email').value.trim() });
+    paintProfile(d.data || {}); msg('emailMsg', d.message || '测试邮件已发送', true);
+  } catch (e) { msg('emailMsg', e.message, false); }
+  finally { btn.disabled = false; btn.textContent = '发送测试邮件'; }
+};
+$('webhookSaveBtn').onclick = async () => {
+  try {
+    const d = await post('/api/notify/profile/save', {
+      webhook: $('webhook').value.trim(), webhook_type: $('webhookType').value, webhook_on: $('webhookOn').checked });
+    paintProfile(d.data || {}); msg('webhookMsg', d.message || 'Webhook 设置已保存', true);
+  } catch (e) { msg('webhookMsg', e.message, false); }
+};
+$('webhookTestBtn').onclick = async () => {
+  const btn = $('webhookTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
+  try {
+    const d = await post('/api/notify/test', { channel: 'webhook', webhook: $('webhook').value.trim(), webhook_type: $('webhookType').value });
+    paintProfile(d.data || {}); msg('webhookMsg', d.message || '测试消息已发送', true);
+  } catch (e) { msg('webhookMsg', e.message, false); }
+  finally { btn.disabled = false; btn.textContent = '发送测试消息'; }
+};
+$('smtpSaveBtn').onclick = async () => {
+  try {
+    const d = await post('/api/notify/config/save', {
+      host: $('smtpHost').value.trim(), port: Number($('smtpPort').value), ssl: $('smtpSsl').checked,
+      user: $('smtpUser').value.trim(), password: $('smtpPass').value,
+      from_name: $('smtpFrom').value.trim(), base_url: $('smtpBase').value.trim()
+    });
+    $('smtpPass').value = ''; paintSmtp(d.data || {}); msg('smtpMsg', d.message || '邮箱服务已保存', true);
+  } catch (e) { msg('smtpMsg', e.message, false); }
+};
+$('smtpTestBtn').onclick = async () => {
+  const btn = $('smtpTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
+  try {
+    const d = await post('/api/notify/config/test', { to: $('email').value.trim() });
+    msg('smtpMsg', d.message || '测试邮件已发送', true);
+  } catch (e) { msg('smtpMsg', e.message, false); }
+  finally { btn.disabled = false; btn.textContent = '发送测试邮件'; }
+};
+load();
+</script>
+</body>
+</html>

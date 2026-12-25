@@ -2368,3 +2368,10 @@ try:
     app.include_router(analytics_config.router)
 except Exception as _ae2:                      # noqa: BLE001
     print(f"[analytics] 挂载失败，服务照常运行：{type(_ae2).__name__}: {_ae2}")
+
+# ---------------------------------------------------------------- 盘后消息推送（邮件 / Webhook）
+try:
+    import notify_api
+    app.include_router(notify_api.router)
+except Exception as _ne:                       # noqa: BLE001
+    print(f"[notify] 挂载失败，服务照常运行：{type(_ne).__name__}: {_ne}")

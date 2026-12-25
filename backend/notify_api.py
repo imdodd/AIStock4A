@@ -1,0 +1,198 @@
+"""盘后消息推送接口：管理员配发件箱，用户在个人信息维护收件邮箱 / Webhook。"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime
+
+from fastapi import APIRouter, Body, HTTPException, Request
+
+import mailer
+from auth import current_owner
+
+router = APIRouter(prefix="/api/notify", tags=["notify"])
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+
+def _conn():
+    from db.conn import connect
+    return connect()
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _is_admin(request: Request) -> bool:
+    user = getattr(request.state, "user", None)
+    return bool(user and user.get("role") == "admin")
+
+
+def _is_local(request: Request) -> bool:
+    host = (request.client.host if request.client else "") or ""
+    return host in _LOCAL_HOSTS
+
+
+def _check_admin(request: Request) -> None:
+    if not (_is_admin(request) or _is_local(request)):
+        raise HTTPException(403, "邮箱服务配置仅管理员或本机可操作")
+
+
+def _row(owner: str) -> dict:
+    try:
+        with _conn() as c:
+            r = c.execute("SELECT * FROM notify_subscriptions WHERE owner=?", (owner,)).fetchone()
+            return dict(r) if r else {}
+    except sqlite3.Error:
+        return {}
+
+
+def _upsert(owner: str, **fields) -> None:
+    cur = _row(owner)
+    cur.update(fields)
+    cur["owner"] = owner
+    cur.setdefault("email", "")
+    cur.setdefault("email_on", 0)
+    cur.setdefault("email_verified", 0)
+    cur.setdefault("webhook", "")
+    cur.setdefault("webhook_type", "feishu")
+    cur.setdefault("webhook_on", 0)
+    cur.setdefault("webhook_verified", 0)
+    cur.setdefault("verified_at", None)
+    cur["updated_at"] = _now()
+    with _conn() as c:
+        c.execute(
+            "INSERT INTO notify_subscriptions(owner,email,email_on,email_verified,webhook,webhook_type,"
+            "webhook_on,webhook_verified,verified_at,updated_at) "
+            "VALUES(:owner,:email,:email_on,:email_verified,:webhook,:webhook_type,"
+            ":webhook_on,:webhook_verified,:verified_at,:updated_at) "
+            "ON CONFLICT(owner) DO UPDATE SET email=excluded.email, email_on=excluded.email_on, "
+            "email_verified=excluded.email_verified, webhook=excluded.webhook, "
+            "webhook_type=excluded.webhook_type, webhook_on=excluded.webhook_on, "
+            "webhook_verified=excluded.webhook_verified, verified_at=excluded.verified_at, "
+            "updated_at=excluded.updated_at",
+            cur,
+        )
+
+
+def _mask(s: str, keep: int = 4) -> str:
+    s = str(s or "")
+    if not s:
+        return ""
+    return s[:keep] + "***" + s[-4:] if len(s) > keep + 4 else "***"
+
+
+def view_profile(owner: str) -> dict:
+    r = _row(owner)
+    email = r.get("email") or ""
+    webhook = r.get("webhook") or ""
+    wtype = r.get("webhook_type") or "feishu"
+    return {
+        "email": _mask(email, 3), "has_email": bool(email),
+        "email_on": bool(r.get("email_on")), "email_verified": bool(r.get("email_verified")),
+        "webhook": _mask(webhook, 8), "has_webhook": bool(webhook),
+        "webhook_type": wtype, "webhook_on": bool(r.get("webhook_on")),
+        "webhook_verified": bool(r.get("webhook_verified")),
+        "webhook_types": [{"value": k, "label": mailer.WEBHOOK_LABELS[k]} for k in mailer.WEBHOOK_TYPES],
+        "smtp_ready": mailer.smtp_ready(),
+        "base_url": mailer.base_url(),
+        "verified_at": r.get("verified_at"),
+    }
+
+
+# ---------------------------------------------------------------- 发件箱 SMTP（管理员 / 本机）
+@router.post("/config/state")
+def smtp_state(request: Request) -> dict:
+    _check_admin(request)
+    return {"code": 0, "data": mailer.mask_smtp()}
+
+
+@router.post("/config/save")
+def smtp_save(payload: dict = Body(...), request: Request = None) -> dict:
+    _check_admin(request)
+    try:
+        mailer.save_smtp(payload)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"code": 0, "data": mailer.mask_smtp(), "message": "邮箱服务配置已保存"}
+
+
+@router.post("/config/test")
+def smtp_test(payload: dict = Body(...), request: Request = None) -> dict:
+    _check_admin(request)
+    to = str(payload.get("to") or "").strip()
+    if not mailer.valid_email(to):
+        raise HTTPException(400, "请填写有效的收件邮箱")
+    try:
+        mailer.send_test_email(to)
+    except Exception as e:                                # noqa: BLE001
+        raise HTTPException(400, f"测试邮件发送失败：{type(e).__name__}: {e}")
+    return {"code": 0, "message": f"测试邮件已发送至 {to}"}
+
+
+# ---------------------------------------------------------------- 个人信息（按 owner 隔离）
+@router.post("/profile")
+def get_profile(request: Request) -> dict:
+    return {"code": 0, "data": view_profile(current_owner.get() or "default")}
+
+
+@router.post("/profile/save")
+def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
+    owner = current_owner.get() or "default"
+    cur = _row(owner)
+    email = str(payload.get("email") or "").strip()
+    if email and not mailer.valid_email(email):
+        raise HTTPException(400, "邮箱格式不正确")
+    webhook = str(payload.get("webhook") or "").strip()
+    if webhook and not mailer.valid_webhook(webhook):
+        raise HTTPException(400, "Webhook 仅支持 https 公网地址（不支持内网地址）")
+    wtype = str(payload.get("webhook_type") or cur.get("webhook_type") or "feishu")
+    if wtype not in mailer.WEBHOOK_TYPES:
+        raise HTTPException(400, "不支持的 Webhook 平台")
+
+    email_on = bool(payload.get("email_on", cur.get("email_on")))
+    webhook_on = bool(payload.get("webhook_on", cur.get("webhook_on")))
+    # 只有「发送测试成功」才允许开启通道；改邮箱或改 Webhook 后需重新测试
+    if email_on and (not email or not cur.get("email_verified") or email != cur.get("email")):
+        raise HTTPException(400, "请先点「发送测试邮件」验证邮箱后再开启")
+    if webhook_on and (not webhook or not cur.get("webhook_verified") or webhook != cur.get("webhook")):
+        raise HTTPException(400, "请先点「发送测试消息」验证 Webhook 后再开启")
+
+    _upsert(owner, email=email, email_on=int(email_on), webhook=webhook,
+            webhook_type=wtype, webhook_on=int(webhook_on),
+            email_verified=int(bool(cur.get("email_verified")) and email == cur.get("email")),
+            webhook_verified=int(bool(cur.get("webhook_verified")) and webhook == cur.get("webhook")))
+    return {"code": 0, "data": view_profile(owner), "message": "个人信息已保存"}
+
+
+@router.post("/test")
+def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
+    """测试邮箱或 Webhook；发送成功即自动开启该通道。"""
+    owner = current_owner.get() or "default"
+    cur = _row(owner)
+    kind = str(payload.get("channel") or "email")
+    res = {}
+    if kind == "email":
+        to = str(payload.get("email") or cur.get("email") or "").strip()
+        if not mailer.valid_email(to):
+            raise HTTPException(400, "请填写有效的收件邮箱")
+        try:
+            mailer.send_test_email(to)
+        except Exception as e:                            # noqa: BLE001
+            raise HTTPException(400, f"测试邮件发送失败：{type(e).__name__}: {e}")
+        _upsert(owner, email=to, email_on=1, email_verified=1, verified_at=_now())
+        res["email"] = "测试邮件已发送，邮件推送已自动开启"
+    elif kind == "webhook":
+        url = str(payload.get("webhook") or cur.get("webhook") or "").strip()
+        wtype = str(payload.get("webhook_type") or cur.get("webhook_type") or "feishu")
+        if not mailer.valid_webhook(url):
+            raise HTTPException(400, "Webhook 仅支持 https 公网地址（不支持内网地址）")
+        try:
+            mailer.send_webhook(url, wtype, datetime.now().strftime("%Y-%m-%d"), [])
+        except Exception as e:                            # noqa: BLE001
+            raise HTTPException(400, f"测试消息发送失败：{type(e).__name__}: {e}")
+        _upsert(owner, webhook=url, webhook_type=wtype, webhook_on=1,
+                webhook_verified=1, verified_at=_now())
+        res["webhook"] = "测试消息已发送，Webhook 推送已自动开启"
+    else:
+        raise HTTPException(400, "channel 仅支持 email / webhook")
+    return {"code": 0, "data": view_profile(owner), "message": "；".join(res.values())}

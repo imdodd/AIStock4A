@@ -27,7 +27,7 @@ DEFAULT_DB_PATH = os.path.abspath(os.path.join(DATA_DIR, "astock.db"))
 # 桌面版打包后模块在 PYZ 内、__file__ 不指向真实目录，允许环境变量覆盖 DDL 路径。
 # 未设置时行为完全不变。
 SCHEMA_PATH = os.environ.get("ASTOCK_SCHEMA_PATH", "").strip() or os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = "1.2"   # 1.2: 阶段 1 加入 users（1.1=job_defs；全部 CREATE TABLE IF NOT EXISTS，老库自动升级）
+SCHEMA_VERSION = "1.3"   # 1.3: 加入消息推送订阅与去重日志（全部 CREATE TABLE IF NOT EXISTS，老库自动升级）
 
 _VALID_BACKENDS = {"sqlite", "mysql", "postgres"}
 

@@ -2278,6 +2278,7 @@
     <button class="user-btn" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false">登录 / 注册</button>
     <div class="user-menu" id="userMenu" hidden>
       <div class="um-head">当前账号<b id="umName">—</b></div>
+      <button class="um-item" id="umProfile" type="button"><span class="um-ico">✉</span><span>个人信息 / 消息推送</span></button>
       <button class="um-item" id="umLogin" type="button"><span class="um-ico">⇥</span><span>切换账号 / 登录</span></button>
       <button class="um-item danger" id="umLogout" type="button"><span class="um-ico">⏻</span><span>退出登录</span></button>
     </div>
@@ -2305,6 +2306,9 @@
       </a>
       <a class="cfg-item" data-page="analytics.html" href="/static/analytics.html">
         <span class="cfg-ico" style="color:#45d6c8;border-color:rgba(69,214,200,.35)">◉</span><span class="cfg-tx"><b>访问统计设置</b><small>Google Analytics 开关与跟踪代码（默认关闭）</small></span><span class="cfg-arrow">›</span>
+      </a>
+      <a class="cfg-item" data-page="profile.html" href="/static/profile.html">
+        <span class="cfg-ico" style="color:#ffc069;border-color:rgba(255,192,105,.35)">✉</span><span class="cfg-tx"><b>邮件与消息推送</b><small>发件箱 SMTP、收件邮箱、飞书 / 钉钉 Webhook</small></span><span class="cfg-arrow">›</span>
       </a>
       <a class="cfg-item" id="cfgMobilePreview" href="/?view=mobile">
         <span class="cfg-ico">▣</span><span class="cfg-tx"><b>手机预览</b><small>切换到移动端视图 · 可随时切回桌面版</small></span><span class="cfg-arrow">›</span>
@@ -8600,7 +8604,7 @@
       btn.textContent = '单机模式';
       btn.classList.remove('open');
       btn.setAttribute('aria-expanded', 'false');
-      btn.title = '单机版免登录，持仓保存在本机；如需多用户请在 .env 设置 AUTH_MODE=multi，勿将单机模式暴露到公网';
+      btn.title = '单机版免登录，持仓保存在本机；点击可维护个人信息与消息推送；如需多用户请在 .env 设置 AUTH_MODE=multi，勿将单机模式暴露到公网';
       menu.hidden = true;
       return;
     }
@@ -8623,7 +8627,7 @@
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (window.AStockAuth && AStockAuth.isSingle && AStockAuth.isSingle()) {
-        toast('当前为单机模式，无需登录；多用户请在 .env 设置 AUTH_MODE=multi');
+        location.href = '/static/profile.html';
         return;
       }
       const logged = window.AStockAuth && AStockAuth.isLogin();
@@ -8634,6 +8638,10 @@
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       const u = window.AStockAuth.user() || {};
       const nm = $('#umName'); if (nm) nm.textContent = u.display_name || u.username || '—';
+    });
+    const umProfile = $('#umProfile');
+    if (umProfile) umProfile.addEventListener('click', () => {
+      closeUserMenu(); location.href = '/static/profile.html';
     });
     const umLogin = $('#umLogin');
     if (umLogin) umLogin.addEventListener('click', () => {
@@ -13483,7 +13491,9 @@
           S.focusCode = params.get('focus');
           S.focusPin = true;
           switchTab('focus');
-          renderFocusTab(true);
+          Promise.resolve(renderFocusTab(true)).then(() => {
+            if (params.get('tab') === 'framework') setFocusRightTab('framework');
+          });
         }, 120);
       } else if (['market', 'radar', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon'].includes(q)) {
         // /?tab=dragon&date=2026-11-26 直达某个池子日（分享 / 验证用）

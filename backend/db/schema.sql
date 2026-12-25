@@ -165,3 +165,30 @@ CREATE TABLE IF NOT EXISTS users (
   created_at      TEXT NOT NULL,
   last_login_at   TEXT
 );
+
+-- 消息推送订阅：按 owner 隔离，单机模式落 owner='default'。
+-- email_on / webhook_on 只有在用户点「发送测试」成功后才由服务端置 1，可随时手动关闭。
+CREATE TABLE IF NOT EXISTS notify_subscriptions (
+  owner        TEXT NOT NULL DEFAULT 'default',
+  email        TEXT NOT NULL DEFAULT '',
+  email_on     INTEGER NOT NULL DEFAULT 0,
+  email_verified   INTEGER NOT NULL DEFAULT 0,
+  webhook      TEXT NOT NULL DEFAULT '',
+  webhook_type TEXT NOT NULL DEFAULT 'feishu',
+  webhook_on   INTEGER NOT NULL DEFAULT 0,
+  webhook_verified INTEGER NOT NULL DEFAULT 0,
+  verified_at  TEXT,
+  updated_at   TEXT NOT NULL,
+  PRIMARY KEY (owner)
+);
+
+-- 推送去重日志：同一天同一 owner 同一通道最多发一次成功推送。
+CREATE TABLE IF NOT EXISTS notify_log (
+  day        TEXT NOT NULL,
+  owner      TEXT NOT NULL DEFAULT 'default',
+  channel    TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  detail     TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (day, owner, channel)
+);
