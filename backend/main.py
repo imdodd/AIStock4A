@@ -998,7 +998,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
         return {"code": 0, "data": empty, "meta": _meta()}
     if period != "day":
         from engines.periods import build as build_period
-        d = build_period(code, period, name=_name_of(code), fq=fq)
+        d = build_period(code, period, name=_resolve_name(code) or code, fq=fq)
         if not d:
             cn = {"week": "周", "month": "月", "year": "年"}.get(period, period)
             raise HTTPException(404, (
@@ -1010,6 +1010,11 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
     d = _chart_data(code, refresh=bool(refresh), fq=fq)
     if not d:
         raise HTTPException(404, f"无 {code} 的图表数据（该标的尚未抓取历史K线，接口也未能取到）")
+    if not d.get("name") or d.get("name") == code:
+        resolved = _resolve_name(code)
+        if resolved and resolved != code:
+            d["name"] = resolved
+            _write_chart(code, d, fq)
     return {"code": 0, "data": d, "meta": _meta()}
 
 

@@ -5864,7 +5864,8 @@
     const d = withLiveBar(await chartOf(code), await liveOf(code));
     const sig = S.signals.find(s => s.code === code);
     const meta = [...S.watch, ...S.holdings].find(x => x.code === code) || {};
-    const name = (d && d.name) || meta.name || sig && sig.name || code;
+    const realName = v => (v && v !== code) ? v : null;
+    const name = realName(d && d.name) || realName(meta.name) || realName(sig && sig.name) || code;
     renderFocusInfo(code, { name, stage: meta.stage, sub: meta.sub, sector: meta.sector });
     // 关注页（异动信号视图）同步 AI 上下文，点右下角图标直接用右侧这只票
     setAiContext({ code, name, sector: meta.sector, stage: meta.stage, sub: meta.sub }, 'stock');
