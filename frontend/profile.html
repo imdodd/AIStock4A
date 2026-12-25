@@ -119,7 +119,7 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
         <button type="button" data-preview="standard">预览模板</button>
       </div>
       <div class="tpl" data-style="privacy">
-        <div class="tpl-top"><span class="tpl-dot"></span>隐私版 · 今日理由速览<span class="tpl-tag privacy">全 * 遮蔽</span></div>
+        <div class="tpl-top"><span class="tpl-dot"></span>隐私版 · 今日礼物<span class="tpl-tag privacy">全 * 遮蔽</span></div>
         <p>主题与正文不含任何股票信息，股票、涨幅与评测全部用 * 显示，且固定占位行数不泄露数量；点「点击查看今日详情」回到系统即可看到真实内容。</p>
         <button type="button" data-preview="privacy">预览模板</button>
       </div>
@@ -261,7 +261,7 @@ async function selectTemplate(style) {
   try {
     const d = await post('/api/notify/profile/save', { mail_style: style });
     curStyle = style; paintProfile(d.data || {});
-    msg('tplMsg', '已切换为' + (style === 'privacy' ? '隐私版（今日理由速览）' : '标准版（今日买点速览）'), true);
+    msg('tplMsg', '已切换为' + (style === 'privacy' ? '隐私版（今日礼物）' : '标准版（今日买点速览）'), true);
   } catch (e) { msg('tplMsg', e.message, false); }
 }
 

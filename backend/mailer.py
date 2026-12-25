@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -33,7 +34,10 @@ WEBHOOK_TYPES = ("feishu", "dingtalk", "wecom", "generic")
 WEBHOOK_LABELS = {"feishu": "飞书机器人", "dingtalk": "钉钉机器人",
                   "wecom": "企业微信机器人", "generic": "通用 JSON（Bark / Server酱 / n8n）"}
 MAIL_STYLES = ("standard", "privacy")
-MAIL_STYLE_LABELS = {"standard": "标准版 · 今日买点速览", "privacy": "隐私版 · 今日理由速览"}
+MAIL_STYLE_LABELS = {"standard": "标准版 · 今日买点速览", "privacy": "隐私版 · 今日礼物"}
+# 隐私版礼物小图标：96x96 PNG，发送时以 CID 内嵌，页面预览时走 data URI（零外链请求）
+GIFT_ICON_B64 = ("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")
+GIFT_ICON_DATA_URI = "data:image/png;base64," + GIFT_ICON_B64
 SAMPLE_ROWS = [
     {"code": "sh603232", "name": "格尔软件", "chg": 10.01,
      "framework": {
@@ -182,7 +186,15 @@ def send_email(to: str, subject: str, html_body: str, text_body: str = "") -> No
     msg["From"] = f"{cfg['from_name']} <{cfg['user']}>" if cfg["from_name"] else cfg["user"]
     msg["To"] = to
     msg.set_content(text_body or html.unescape(re.sub(r"<[^>]+>", " ", html_body)))
+    inline_gift = GIFT_ICON_DATA_URI in html_body
+    if inline_gift:
+        html_body = html_body.replace(GIFT_ICON_DATA_URI, "cid:gift-icon")
     msg.add_alternative(html_body, subtype="html")
+    if inline_gift:
+        html_part = next((p for p in msg.walk() if p.get_content_type() == "text/html"), None)
+        if html_part is not None:
+            html_part.add_related(base64.b64decode(GIFT_ICON_B64), maintype="image",
+                                  subtype="png", cid="<gift-icon>", filename="gift.png")
     if cfg["ssl"] or cfg["port"] == 465:
         with smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=20) as s:
             s.login(cfg["user"], cfg["password"])
@@ -406,21 +418,25 @@ def render_daily(day: str, rows: list[dict], style: str = "standard",
 
 
 def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[str, str, str]:
-    """隐私版：主题与正文不含任何股票信息，全部用 * 遮蔽，点击按钮回系统看真实内容。
+    """隐私版：主题与正文不含任何股票信息，全部用 * 遮蔽，点击按钮在落地页看真实内容。
 
     行数固定为 3 行，避免通过行数反推当日买点数量；行内不放个股链接。
     """
-    title = "今日理由速览"
+    title = "今日礼物"
     note = " · 版式预览（示意数据）" if preview else ""
     banner = (
         '<tr><td style="background-color:#1e293b;background-image:linear-gradient(135deg,#0f172a 0%,#334155 55%,#475569 100%);'
         'padding:28px 32px 26px;color:#ffffff">'
+        '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+        '<tr><td width="56" valign="middle" style="padding-right:12px">'
+        f'<img src="{GIFT_ICON_DATA_URI}" width="44" height="44" alt="" style="display:block;border:0">'
+        '</td><td valign="middle">'
         '<div style="font-size:11px;letter-spacing:1.6px;color:#cbd5e1;font-weight:600">个人通知 · 隐私版</div>'
-        '<div style="font-size:28px;line-height:1.3;font-weight:750;margin:10px 0 6px;color:#ffffff">'
-        '今日理由速览</div>'
+        '<div style="font-size:28px;line-height:1.3;font-weight:750;margin:6px 0;color:#ffffff">'
+        '今日礼物</div>'
         '<div style="font-size:13px;color:#e2e8f0">' + _e(day) +
         ' · 今日有 <b style="color:#ffffff;font-size:18px">*</b> 条新内容待查阅' + note +
-        '</div></td></tr>'
+        '</div></td></tr></table></td></tr>'
     )
     stats = (
         '<tr><td style="padding:18px 32px 4px">'
@@ -455,7 +471,7 @@ def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[s
     url = _e(digest_url(day))
     body = (
         '<tr><td style="padding:20px 32px 6px;font-size:13px;color:#334155;line-height:1.7">'
-        '为方便在公共场合查阅，本邮件已将相关内容用 <b>*</b> 遮蔽。点击下方按钮进入系统，即可查看完整内容。'
+        '为方便在公共场合查阅，这份「今日礼物」已将相关内容用 <b>*</b> 遮蔽。点击下方按钮，即可在本页查看完整内容。'
         '</td></tr>'
         '<tr><td style="padding:10px 24px 18px">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;'
@@ -471,13 +487,12 @@ def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[s
         'background-image:linear-gradient(135deg,#334155,#475569);'
         'color:#ffffff!important;text-decoration:none;padding:12px 30px;border-radius:10px;'
         'font-size:14px;font-weight:700;letter-spacing:.4px">点击查看今日详情 →</a>'
-        '<div style="font-size:11px;color:#94a3b8;margin-top:10px">点击进入系统后可见完整信息</div>'
         '</td></tr>'
     )
     footer = (
         '<tr><td style="background:#f7f9fc;border-top:1px solid #e8edf5;padding:18px 32px;'
         'font-size:11px;color:#64748b;line-height:1.8">'
-        '本邮件由系统自动生成，仅为个人查阅提醒，内容请以系统内展示为准'
+        '本邮件由系统自动生成，仅为个人查阅提醒'
         '<div style="margin-top:8px">'
         f'<a href="{_e(profile_url())}" style="color:#475569;text-decoration:none;font-weight:600">'
         '管理个人信息 / 关闭邮件推送</a></div></td></tr>'
@@ -493,7 +508,7 @@ def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[s
     )
     text_body = "\n".join([
         title, "", f"日期：{day}", "今日有 * 条新内容待查阅。",
-        "为方便在公共场合查阅，本邮件已将相关内容用 * 遮蔽。",
+        "为方便在公共场合查阅，这份「今日礼物」已将相关内容用 * 遮蔽。",
         f"点击查看今日详情：{digest_url(day)}", "",
         f"管理个人信息 / 关闭邮件推送：{profile_url()}",
     ])

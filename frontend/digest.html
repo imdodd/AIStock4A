@@ -1,129 +1,182 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>今日理由速览 · 股票跟踪分析平台</title>
-<script>
-  try { var __t = localStorage.getItem('astock_theme'); if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t; } catch (e) {}
-</script>
+<title>今日礼物 · 今日理由速览</title>
 <style>
-:root{
-  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
-  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8; --violet:#a78bfa;
-  --up:#ff6b7a; --down:#45d6a8;
-}
-html[data-theme="light"]{
-  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
-  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52; --violet:#b6551a;
-  --up:#d93025; --down:#0f9d58; color-scheme:light;
-}
+:root{--page:#eef2f9}
+html[data-theme="dark"]{--page:#0a0f1c}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
-  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent)}
-.wrap{max-width:960px;margin:0 auto;padding:22px 20px 40px}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
-h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.4px}
-h1 span{color:var(--violet)}
-.badge{font-size:11px;padding:3px 10px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
-.grow{flex:1}
-button,a.btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 15px;cursor:pointer;font-size:12px;font-family:inherit;text-decoration:none;display:inline-block}
-a.btn:hover,button:hover{border-color:var(--blue);color:var(--blue)}
-.banner{background:linear-gradient(135deg,#12326b,#1d4ed8 60%,#4f46e5);border-radius:14px;padding:24px 28px;color:#fff;margin-bottom:16px}
-.banner .kicker{font-size:11px;letter-spacing:1.6px;color:#a8c6ff;font-weight:600}
-.banner h2{font-size:26px;margin:8px 0 6px;font-weight:750}
-.banner .sub{font-size:13px;color:#dbe8ff}
-.banner .sub b{font-size:18px;color:#fff}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
-table{width:100%;border-collapse:collapse}
-th{text-align:left;font-size:11px;color:var(--sub);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--line)}
-td{padding:14px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
-tr:last-child td{border-bottom:0}
-.code{font-size:11px;color:var(--sub);font-family:monospace;margin-top:2px}
-.up{color:var(--up);font-weight:700}
-.down{color:var(--down);font-weight:700}
-.summary{color:var(--sub);font-size:12px;line-height:1.6}
-a.go{display:inline-block;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff!important;text-decoration:none;
-  padding:8px 14px;border-radius:8px;font-size:12px;font-weight:650;white-space:nowrap}
-.empty{text-align:center;padding:40px 16px;color:var(--sub)}
-.empty b{display:block;font-size:15px;color:var(--txt);margin-bottom:6px}
-.foot{font-size:11px;color:var(--sub);margin-top:14px;line-height:1.8}
-.foot a{color:var(--blue);text-decoration:none}
-@media(max-width:640px){.wrap{padding:14px 12px 30px}.card{padding:12px 10px;overflow-x:auto}th,td{padding:10px 8px;white-space:nowrap}.summary{white-space:normal;min-width:180px}}
+body{margin:0;background:var(--page);font:13px/1.6 "Segoe UI","Microsoft YaHei",Arial,sans-serif;padding:24px 12px}
+.wrap{max-width:640px;margin:0 auto}
+.mail{width:100%;max-width:640px;background:#fff;border-radius:16px;overflow:hidden;
+  box-shadow:0 10px 30px rgba(15,30,60,.08);border-collapse:separate}
+.banner{background-color:#1e293b;background-image:linear-gradient(135deg,#0f172a 0%,#334155 55%,#475569 100%);
+  padding:28px 32px 26px;color:#fff}
+.kicker{font-size:11px;letter-spacing:1.6px;color:#cbd5e1;font-weight:600}
+.title{font-size:28px;line-height:1.3;font-weight:750;margin:6px 0;color:#fff}
+.sub{font-size:13px;color:#e2e8f0}
+.sub b{color:#fff;font-size:18px}
+.stats td{width:33%;background:#f4f6fa;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px}
+.stats .k{font-size:11px;color:#64748b}
+.stats .v{font-size:20px;font-weight:750;color:#334155;margin-top:3px}
+.intro{padding:20px 32px 6px;font-size:13px;color:#334155;line-height:1.7}
+.intro b{color:#1e293b}
+.tblwrap{padding:10px 24px 18px}
+.tbl{width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden}
+.tbl th{background:#eef2f7;padding:11px 12px;font-size:11px;color:#475569;font-weight:700;text-align:left}
+.tbl th.r,.tbl td.r{text-align:right}
+.tbl td{padding:14px 12px;border-bottom:1px solid #eef1f7;font-size:13px;color:#334155;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .mask{font-size:13px;font-weight:700;color:#334155}
+.tbl .mask2{font-size:11px;color:#94a3b8;font-family:monospace;margin-top:2px}
+.tbl .dim{font-size:12px;color:#94a3b8}
+.tbl .code{font-size:11px;color:#64748b;font-family:monospace;margin-top:2px}
+.tbl .summary{font-size:12px;color:#334155;line-height:1.6}
+.tbl .maskbtn{display:inline-block;background:#eef2f7;color:#94a3b8;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:650}
+.up{color:#d93025;font-weight:700}
+.down{color:#0f9d58;font-weight:700}
+.btnmain{display:inline-block;background-color:#334155;background-image:linear-gradient(135deg,#334155,#475569);
+  color:#fff!important;text-decoration:none;padding:12px 30px;border-radius:10px;border:0;
+  font-size:14px;font-weight:700;letter-spacing:.4px;cursor:pointer;font-family:inherit}
+.btnmain:hover{opacity:.92}
+.btnmain:disabled{opacity:.65;cursor:wait}
+.btnmain.go{background-color:#2563eb;background-image:linear-gradient(135deg,#2563eb,#4f46e5)}
+.cta{text-align:center;padding:6px 32px 22px}
+.footer{background:#f7f9fc;border-top:1px solid #e8edf5;padding:18px 32px;font-size:11px;color:#64748b;line-height:1.8}
+.footer a{color:#475569;text-decoration:none;font-weight:600}
+.hidden{display:none!important}
+@media(max-width:640px){.banner,.intro,.footer{padding-left:20px;padding-right:20px}.tblwrap{padding:10px 14px 18px}
+  .title{font-size:24px}.tbl th,.tbl td{padding:10px 8px}.tbl .summary{white-space:normal;min-width:160px}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>今日理由速览 <span>· 完整内容</span></h1>
-    <span class="badge" id="dayBadge">加载中…</span>
-    <div class="grow"></div>
-    <a class="btn" href="/static/profile.html">个人信息 / 推送设置</a>
-    <a class="btn" href="/">返回主界面</a>
-  </header>
-
-  <div class="banner">
-    <div class="kicker">A股复盘分析平台 · 盘后买点明细</div>
-    <h2>今日买点速览</h2>
-    <div class="sub" id="bannerSub">正在读取当日数据…</div>
-  </div>
-
-  <div class="card" id="card">
-    <table>
-      <thead><tr><th>股票</th><th>今日涨幅</th><th>上涨理由 / 评测概述</th><th style="text-align:right">操作</th></tr></thead>
-      <tbody id="tbody"></tbody>
-    </table>
-    <div class="empty hidden" id="empty"><b>今日无买点</b>EOD 扫描未发现新买点，明日继续跟踪。</div>
-  </div>
-
-  <div class="foot">
-    以上为数据分析，<b>不构成买卖建议</b> · 邮件内容默认遮蔽，仅本人可在此查看完整信息 ·
-    <a href="/static/profile.html">管理个人信息 / 关闭邮件推送</a>
-  </div>
+  <table role="presentation" class="mail" cellpadding="0" cellspacing="0">
+    <tr><td class="banner">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+        <tr>
+          <td width="56" valign="middle" style="padding-right:12px">
+            <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAFrklEQVR42u2Ye2yTZRTG95fbhI25iZujbNyM0eiMipehRnFoBiEims+AlygJkb/EYKIu4oRMhKikURcjEiNMDJoSAjHDCShoxHonXnC3tuu27t5dunbrZd1y/M7iktJ0crrmO2db3yf5Jcu+93nf5z3P0nRfSoqSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkhKjDnjD2kFv2FLlHbXqQBRWfIZrjPInpfZ5wqYPPWHzfk8Y4gE96E3Un9TDf7d/RKvsH3FVDozAlEBvgn7MkJTDf6s3pO3tC8F0ALMk1fBfdwe1Xe4gxOINd8iy2x3atkcfSiT4O3w2mS9RP2ZKiuFv7w6YyruDEM1rPUHzjp7gJT+T9bXFsfz/UXwpP56BZ8XyY7ZZX8CLnQHzS50BiOTlroCWiH8CfEbdB89MxD9jtbXDb9WBCZ7v8JsT8UdhjWcvPDsR/4zUlrZhiEJL0H8Rce6lJeKfkXqmdRii0BL0X0Sce2mJ+GekNjYPWXVggg3NQ+SPoC1doeIn9SFF+iPBZ7iGuh+eHbXH7P8IesTpM693+iCSh5t8GrEA1xMuP0T7J8BnuIayF54Z7cdss76AtQ6faY3DC9GstnvNpXav6X+Gr+nApo4gxPIj+AzX4NrJ9sEz8KxYfsyWFP8LrLJ5tRKbF2Jxv23QstI2uO2+xkEtktUOn/kh5xBM5psA1+DaaD/uiXtP5sNMSfXf8D36UO5qGITpAGZJyvdBt9d7tOX1HtfyOg9MhRX68JCp+vFszJDUb0Rvqh0wFdUOmG+sHYB4KG0aGv/MR/DneP14Jp49I4c2ai8xjTlWWcYcDwAnB71hEty5cBY4E5bhj7VXmMZcL7jGWp8Dbo75RklIZBufiT4b4wtw7bTogATVvjAJqXw4G8MLCJ+/A6So6AmSkMxoeAEjP98CUpR1BUhIZjS+gHNFIMXWdj8JyYyGFxA6ex1Isdk1TEIyo+EFBE8tAyk2tgyRkMxofAEnFoEU65p8JCQzGl5A4PgCiEXwRAGMnF4C4TPLDOPZzhAJIzPgHfGuk83B+AKO5Fp0IJJQTSGMfL3UcDZ3BElwZME7R88BZ2N4Af7Pckz+w9kuHUACR/MgpP9VcLCpPUCCKw/efWIO4zPRZ8PyOsL/yTzTcFWmZbgqA4LVCyF4cgkLT7f5SXDlwbvjDHAWOBORF3OBmsXAxVP6V0wKnJnE34wGvlwEXDyuf8WkwJlJvAB/dSFwsaHZR4Izk3gBw18UAhePOb0kODOJFzB0vAC4eLTJS4Izk3gBvmMLgYv1jkESnJnEC/AeNQEX6+weEpyZ5As4ogdhYm3jAAnOTOIFDFoWABdrGvpJcGYSL8DzeT5wUVrfR4Izk3gBA4fzgYsH63pJcGYSL6D/06uBi5JaNwnOTPIFHMoDLlZe6CHBmUm8gL6qPODi3r97SHBmEi+g90AucHH3X90kODOJF+D++CrgYsWfXSQ4M4kX0PPRfODizj86SXBmki9gvx6EidvOd5DgzCReQPe+K4GLW39vJ8GZSbyArg9ygIubf2sjwZlJvIDO97OBi6JfXSQ4M4kX0FGZDVzc8IuLBGcm+QLeuwK4uP6nVhKcmcQLaH8nC7i49scWEpyZxAtoM2cBF9dYm0lwZhIvwLV3HnCx9AcnCc5M4gW0vp0JXCw+10SCM5N8AW9mABcF3ztIcGYSL6BlTwZwYfrOToIzk3gBzbvnAhf539pIcGYSL8C5aw5wkXvWRoIzk3gBTRVzgIv5ZxpJcGYSL8Cx83LgIuebBhKcmeQL2JEOXGSdrifBmUm8AHt5utVengYcZJ6qI8GVB+8uXoDt1TTNtj0NOJh7spYEVx68e8p0UOMrqRYdMJr0r/4hwZEF75wyndRYlqo1lF1m1QGjSK25QMLIDHhHvGuKkpKSkpKSkpKSkpKSkpKSkpJSnPoXrNNv3t2YRTIAAAAASUVORK5CYII=" width="44" height="44" alt="" style="display:block;border:0">
+          </td>
+          <td valign="middle">
+            <div class="kicker">个人通知 · 隐私版</div>
+            <div class="title">今日礼物</div>
+            <div class="sub" id="bannerSub">加载中…</div>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+    <tr><td style="padding:18px 32px 4px">
+      <table role="presentation" class="stats" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:8px 0">
+        <tr>
+          <td><div class="k">更新条数</div><div class="v" id="statCount">*</div></td>
+          <td><div class="k">内容摘要</div><div class="v" id="statDigest">****</div></td>
+          <td><div class="k">查阅状态</div><div class="v" id="statState">待查看</div></td>
+        </tr>
+      </table>
+    </td></tr>
+    <tr><td class="intro" id="intro">
+      为方便在公共场合查阅，这份「今日礼物」已将相关内容用 <b>*</b> 遮蔽。点击下方按钮，即可在本页查看被遮蔽的真实内容；看完后再自行决定是否进入系统查看完整评测。
+    </td></tr>
+    <tr><td class="tblwrap">
+      <table role="presentation" class="tbl" cellpadding="0" cellspacing="0">
+        <thead><tr><th id="th0">条目</th><th id="th1">变动</th><th id="th2">摘要</th><th class="r" id="th3">操作</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </td></tr>
+    <tr><td class="cta" id="cta">
+      <a class="btnmain" id="revealBtn" href="javascript:;">点击查看今日详情 →</a>
+    </td></tr>
+    <tr><td class="footer">
+      本邮件由系统自动生成 · 以上为数据分析，<b>不构成买卖建议</b>
+      <div style="margin-top:8px"><a href="/static/profile.html">管理个人信息 / 关闭邮件推送</a></div>
+    </td></tr>
+  </table>
 </div>
 <script src="/static/auth.js"></script>
 <script>
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const day = (new URLSearchParams(location.search).get('date') || '').slice(0, 10);
-const headers = () => (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+  var day = (new URLSearchParams(location.search).get('date') || '').slice(0, 10);
+  var revealed = false;
 
-async function load() {
-  try {
-    const r = await fetch('/api/notify/digest?date=' + encodeURIComponent(day), { headers: headers() });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
-    const x = d.data || {};
-    const items = x.items || [];
-    $('dayBadge').textContent = x.day || day || '今日';
-    $('bannerSub').innerHTML = (x.day || '') + ' · 共 <b>' + items.length + '</b> 只个股出现买点';
-    if (!items.length) {
-      $('empty').classList.remove('hidden');
-      document.querySelector('table').classList.add('hidden');
+  function maskedRows(){
+    var out = '';
+    for (var i = 0; i < 3; i++) {
+      out += '<tr style="background:' + (i % 2 ? '#fbfcfe' : '#ffffff') + '">'
+        + '<td><div class="mask">******</div><div class="mask2">*******</div></td>'
+        + '<td class="dim">*</td>'
+        + '<td class="dim">****************</td>'
+        + '<td class="r"><span class="maskbtn">***</span></td></tr>';
+    }
+    return out;
+  }
+  $('bannerSub').innerHTML = esc(day) + ' · 今日有 <b>*</b> 条新内容待查阅';
+  $('tbody').innerHTML = maskedRows();
+
+  function renderItems(items){
+    if (!items || !items.length) {
+      $('bannerSub').innerHTML = esc(day) + ' · 今日无买点';
+      $('statCount').textContent = '0';
+      $('statDigest').textContent = '—';
+      $('statState').textContent = '已查看';
+      $('th0').textContent = '条目'; $('th1').textContent = '变动';
+      $('th2').textContent = '摘要'; $('th3').textContent = '操作';
+      $('tbody').innerHTML = '<tr><td colspan="4" style="text-align:center;padding:28px 16px;color:#64748b">'
+        + '<b style="display:block;font-size:14px;color:#334155;margin-bottom:4px">今日暂无新买点</b>'
+        + 'EOD 扫描未发现新买点，明日继续跟踪。</td></tr>';
       return;
     }
-    $('tbody').innerHTML = items.map(it => {
-      let chg = '—', cls = '';
-      const n = Number(it.chg);
-      if (it.chg != null && !Number.isNaN(n)) {
+    $('bannerSub').innerHTML = esc(day) + ' · 今日有 <b>' + items.length + '</b> 条新内容';
+    $('statCount').textContent = items.length + ' 只';
+    $('statDigest').textContent = '已展开';
+    $('statState').textContent = '已查看';
+    $('th0').textContent = '股票'; $('th1').textContent = '今日涨幅';
+    $('th2').textContent = '上涨理由 / 评测概述'; $('th3').textContent = '操作';
+    $('tbody').innerHTML = items.map(function(it, i){
+      var chg = '—', cls = '';
+      var n = Number(it.chg);
+      if (it.chg != null && !isNaN(n)) {
         chg = (n > 0 ? '+' : '') + n.toFixed(2) + '%';
         cls = n >= 0 ? 'up' : 'down';
       }
-      return '<tr>'
-        + '<td><div style="font-weight:700">' + esc(it.name) + '</div><div class="code">' + esc(it.code) + '</div></td>'
-        + '<td class="' + cls + '">' + esc(chg) + '</td>'
+      return '<tr style="background:' + (i % 2 ? '#fbfcfe' : '#ffffff') + '">'
+        + '<td><div style="font-size:13px;font-weight:700;color:#0f172a">' + esc(it.name) + '</div>'
+        + '<div class="code">' + esc(it.code) + '</div></td>'
+        + '<td class="' + cls + '" style="white-space:nowrap">' + esc(chg) + '</td>'
         + '<td class="summary">' + esc(it.summary) + '</td>'
-        + '<td style="text-align:right"><a class="go" href="' + esc(it.url) + '">查看详情 →</a></td>'
-        + '</tr>';
+        + '<td class="r"><a href="' + esc(it.url) + '" style="display:inline-block;background-color:#2563eb;'
+        + 'color:#fff!important;text-decoration:none;padding:7px 12px;border-radius:8px;font-size:12px;'
+        + 'font-weight:650;white-space:nowrap">查看详情 →</a></td></tr>';
     }).join('');
-  } catch (e) {
-    $('bannerSub').textContent = '加载失败：' + e.message;
-    $('empty').classList.remove('hidden');
-    $('empty').innerHTML = '<b>暂时无法读取数据</b>请稍后重试，或返回主界面查看。';
-    document.querySelector('table').classList.add('hidden');
   }
-}
-load();
+
+  function reveal(){
+    if (revealed) return;
+    var btn = $('revealBtn');
+    btn.textContent = '正在拆开…';
+    var headers = (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+    fetch('/api/notify/digest?date=' + encodeURIComponent(day), { headers: headers })
+      .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status)); return d; }); })
+      .then(function(d){
+        revealed = true;
+        renderItems((d.data || {}).items || []);
+        btn.removeEventListener('click', onRevealClick);
+        btn.href = '/';
+        btn.textContent = '进入系统查看完整评测 →';
+        btn.classList.add('go');
+      })
+      .catch(function(e){
+        btn.textContent = '加载失败，点击重试 →';
+      });
+  }
+  function onRevealClick(e){ e.preventDefault(); reveal(); }
+  $('revealBtn').addEventListener('click', onRevealClick);
+})();
 </script>
 </body>
 </html>
