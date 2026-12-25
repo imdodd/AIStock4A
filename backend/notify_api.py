@@ -57,19 +57,22 @@ def _upsert(owner: str, **fields) -> None:
     cur.setdefault("webhook_type", "feishu")
     cur.setdefault("webhook_on", 0)
     cur.setdefault("webhook_verified", 0)
+    cur.setdefault("mail_style", "standard")
+    if cur["mail_style"] not in mailer.MAIL_STYLES:
+        cur["mail_style"] = "standard"
     cur.setdefault("verified_at", None)
     cur["updated_at"] = _now()
     with _conn() as c:
         c.execute(
             "INSERT INTO notify_subscriptions(owner,email,email_on,email_verified,webhook,webhook_type,"
-            "webhook_on,webhook_verified,verified_at,updated_at) "
+            "webhook_on,webhook_verified,mail_style,verified_at,updated_at) "
             "VALUES(:owner,:email,:email_on,:email_verified,:webhook,:webhook_type,"
-            ":webhook_on,:webhook_verified,:verified_at,:updated_at) "
+            ":webhook_on,:webhook_verified,:mail_style,:verified_at,:updated_at) "
             "ON CONFLICT(owner) DO UPDATE SET email=excluded.email, email_on=excluded.email_on, "
             "email_verified=excluded.email_verified, webhook=excluded.webhook, "
             "webhook_type=excluded.webhook_type, webhook_on=excluded.webhook_on, "
-            "webhook_verified=excluded.webhook_verified, verified_at=excluded.verified_at, "
-            "updated_at=excluded.updated_at",
+            "webhook_verified=excluded.webhook_verified, mail_style=excluded.mail_style, "
+            "verified_at=excluded.verified_at, updated_at=excluded.updated_at",
             cur,
         )
 
@@ -93,6 +96,8 @@ def view_profile(owner: str) -> dict:
         "webhook_type": wtype, "webhook_on": bool(r.get("webhook_on")),
         "webhook_verified": bool(r.get("webhook_verified")),
         "webhook_types": [{"value": k, "label": mailer.WEBHOOK_LABELS[k]} for k in mailer.WEBHOOK_TYPES],
+        "mail_style": r.get("mail_style") if r.get("mail_style") in mailer.MAIL_STYLES else "standard",
+        "mail_styles": [{"value": k, "label": mailer.MAIL_STYLE_LABELS[k]} for k in mailer.MAIL_STYLES],
         "smtp_ready": mailer.smtp_ready(),
         "base_url": mailer.base_url(),
         "verified_at": r.get("verified_at"),
@@ -122,8 +127,11 @@ def smtp_test(payload: dict = Body(...), request: Request = None) -> dict:
     to = str(payload.get("to") or "").strip()
     if not mailer.valid_email(to):
         raise HTTPException(400, "请填写有效的收件邮箱")
+    style = str(payload.get("style") or "standard")
+    if style not in mailer.MAIL_STYLES:
+        raise HTTPException(400, "不支持的邮件模板")
     try:
-        mailer.send_test_email(to)
+        mailer.send_test_email(to, style=style)
     except Exception as e:                                # noqa: BLE001
         raise HTTPException(400, f"测试邮件发送失败：{type(e).__name__}: {e}")
     return {"code": 0, "message": f"测试邮件已发送至 {to}"}
@@ -148,19 +156,28 @@ def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
     wtype = str(payload.get("webhook_type") or cur.get("webhook_type") or "feishu")
     if wtype not in mailer.WEBHOOK_TYPES:
         raise HTTPException(400, "不支持的 Webhook 平台")
+    style = str(payload.get("mail_style") or cur.get("mail_style") or "standard")
+    if style not in mailer.MAIL_STYLES:
+        raise HTTPException(400, "不支持的邮件模板")
 
     email_on = bool(payload.get("email_on", cur.get("email_on")))
     webhook_on = bool(payload.get("webhook_on", cur.get("webhook_on")))
+    # 支持只提交 mail_style / email_on 等局部字段，不覆盖已保存的邮箱与 Webhook
+    has_email = "email" in payload
+    has_webhook = "webhook" in payload
     # 只有「发送测试成功」才允许开启通道；改邮箱或改 Webhook 后需重新测试
-    if email_on and (not email or not cur.get("email_verified") or email != cur.get("email")):
+    if has_email and email_on and (not email or not cur.get("email_verified") or email != cur.get("email")):
         raise HTTPException(400, "请先点「发送测试邮件」验证邮箱后再开启")
-    if webhook_on and (not webhook or not cur.get("webhook_verified") or webhook != cur.get("webhook")):
+    if has_webhook and webhook_on and (not webhook or not cur.get("webhook_verified") or webhook != cur.get("webhook")):
         raise HTTPException(400, "请先点「发送测试消息」验证 Webhook 后再开启")
 
+    email = email if has_email else (cur.get("email") or "")
+    webhook = webhook if has_webhook else (cur.get("webhook") or "")
+    email_verified = int(bool(cur.get("email_verified")) and email == cur.get("email")) if has_email else int(bool(cur.get("email_verified")))
+    webhook_verified = int(bool(cur.get("webhook_verified")) and webhook == cur.get("webhook")) if has_webhook else int(bool(cur.get("webhook_verified")))
     _upsert(owner, email=email, email_on=int(email_on), webhook=webhook,
-            webhook_type=wtype, webhook_on=int(webhook_on),
-            email_verified=int(bool(cur.get("email_verified")) and email == cur.get("email")),
-            webhook_verified=int(bool(cur.get("webhook_verified")) and webhook == cur.get("webhook")))
+            webhook_type=wtype, webhook_on=int(webhook_on), mail_style=style,
+            email_verified=email_verified, webhook_verified=webhook_verified)
     return {"code": 0, "data": view_profile(owner), "message": "个人信息已保存"}
 
 
@@ -175,11 +192,14 @@ def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
         to = str(payload.get("email") or cur.get("email") or "").strip()
         if not mailer.valid_email(to):
             raise HTTPException(400, "请填写有效的收件邮箱")
+        style = str(payload.get("mail_style") or cur.get("mail_style") or "standard")
+        if style not in mailer.MAIL_STYLES:
+            raise HTTPException(400, "不支持的邮件模板")
         try:
-            mailer.send_test_email(to)
+            mailer.send_test_email(to, style=style)
         except Exception as e:                            # noqa: BLE001
             raise HTTPException(400, f"测试邮件发送失败：{type(e).__name__}: {e}")
-        _upsert(owner, email=to, email_on=1, email_verified=1, verified_at=_now())
+        _upsert(owner, email=to, email_on=1, email_verified=1, mail_style=style, verified_at=_now())
         res["email"] = "测试邮件已发送，邮件推送已自动开启"
     elif kind == "webhook":
         url = str(payload.get("webhook") or cur.get("webhook") or "").strip()
@@ -196,3 +216,29 @@ def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
     else:
         raise HTTPException(400, "channel 仅支持 email / webhook")
     return {"code": 0, "data": view_profile(owner), "message": "；".join(res.values())}
+
+
+@router.post("/template/preview")
+def template_preview(payload: dict = Body(default={})) -> dict:
+    """用真实渲染器生成模板预览（示意数据），选择模板时所见即所得。"""
+    style = str((payload or {}).get("style") or "standard")
+    if style not in mailer.MAIL_STYLES:
+        raise HTTPException(400, "不支持的邮件模板")
+    day = str((payload or {}).get("date") or datetime.now().strftime("%Y-%m-%d"))[:10]
+    subject, html_body, text_body = mailer.render_daily(
+        day, mailer.SAMPLE_ROWS, style=style, preview=True)
+    return {"code": 0, "data": {"style": style, "subject": subject,
+                                "html": html_body, "text": text_body}}
+
+
+@router.get("/digest")
+def daily_digest(day: str = "") -> dict:
+    """隐私版邮件「点击查看」的落地页数据：返回当日真实买点与评测概述。"""
+    from jobs.send_daily_notify import buy_rows
+    d = day[:10] or datetime.now().strftime("%Y-%m-%d")
+    rows = buy_rows(d)
+    items = [{"code": r.get("code"), "name": r.get("name") or r.get("code"),
+              "chg": r.get("chg"), "summary": mailer._summary(r),
+              "url": mailer.detail_url(r.get("code"))} for r in rows]
+    return {"code": 0, "data": {"day": d, "count": len(items), "items": items,
+                                "profile_url": mailer.profile_url()}}

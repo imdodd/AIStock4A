@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS notify_subscriptions (
   webhook_type TEXT NOT NULL DEFAULT 'feishu',
   webhook_on   INTEGER NOT NULL DEFAULT 0,
   webhook_verified INTEGER NOT NULL DEFAULT 0,
+  mail_style   TEXT NOT NULL DEFAULT 'standard',  -- standard=今日买点速览 | privacy=今日理由速览（全 * 遮蔽）
   verified_at  TEXT,
   updated_at   TEXT NOT NULL,
   PRIMARY KEY (owner)

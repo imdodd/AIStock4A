@@ -60,7 +60,24 @@ input::placeholder{color:var(--sub);opacity:.7}
 .safe b{color:var(--amber)}
 code{background:var(--card2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:11px}
 .hidden{display:none!important}
-@media(max-width:600px){.wrap{padding:14px 12px 30px}.card{padding:15px 14px}}
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.tpl{border:1px solid var(--line);border-radius:10px;padding:14px 15px;background:var(--card2);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tpl:hover{border-color:var(--blue)}
+.tpl.active{border-color:var(--blue);box-shadow:0 0 0 2px rgba(90,169,255,.16)}
+.tpl-top{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.tpl-dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--sub);flex:0 0 auto}
+.tpl.active .tpl-dot{border-color:var(--blue);background:radial-gradient(circle,var(--blue) 45%,transparent 50%)}
+.tpl-tag{font-size:10px;padding:2px 8px;border-radius:20px;background:rgba(90,169,255,.12);color:var(--blue);margin-left:auto;font-weight:600}
+.tpl-tag.privacy{background:rgba(167,139,250,.13);color:var(--violet)}
+.tpl p{margin:8px 0 11px;font-size:11.5px;color:var(--sub);line-height:1.65}
+.modal{position:fixed;inset:0;background:rgba(4,8,18,.72);display:flex;align-items:center;justify-content:center;padding:18px;z-index:99}
+.modal-box{background:var(--card);border:1px solid var(--line);border-radius:14px;width:min(760px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.modal-head{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.modal-head b{font-size:13px}
+.modal-sub{font-size:11px;color:var(--sub)}
+.modal-body{padding:14px;overflow:auto;background:var(--bg)}
+iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line);border-radius:10px;background:#eef2f9}
+@media(max-width:600px){.wrap{padding:14px 12px 30px}.card{padding:15px 14px}.modal-body{padding:8px}}
 </style>
 </head>
 <body>
@@ -90,6 +107,24 @@ code{background:var(--card2);border:1px solid var(--line);border-radius:4px;padd
       <span class="hint" id="emailHint"></span>
     </div>
     <div class="msg" id="emailMsg"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>邮件模板</h2><span class="badge" id="tplBadge">标准版</span></div>
+    <p class="desc">选择每天收到的日报版式，点卡片即保存并立即生效；「预览模板」用真实渲染器展示最终效果（示意数据）。</p>
+    <div class="tpl-grid">
+      <div class="tpl active" data-style="standard">
+        <div class="tpl-top"><span class="tpl-dot"></span>标准版 · 今日买点速览<span class="tpl-tag">完整明细</span></div>
+        <p>主题显示买点数量，正文列出股票名称、代码、今日涨幅、买点评测概述，每行都有直达个股详情的按钮。</p>
+        <button type="button" data-preview="standard">预览模板</button>
+      </div>
+      <div class="tpl" data-style="privacy">
+        <div class="tpl-top"><span class="tpl-dot"></span>隐私版 · 今日理由速览<span class="tpl-tag privacy">全 * 遮蔽</span></div>
+        <p>主题与正文不含任何股票信息，股票、涨幅与评测全部用 * 显示，且固定占位行数不泄露数量；点「点击查看今日详情」回到系统即可看到真实内容。</p>
+        <button type="button" data-preview="privacy">预览模板</button>
+      </div>
+    </div>
+    <div class="msg" id="tplMsg"></div>
   </section>
 
   <section class="card">
@@ -136,6 +171,18 @@ code{background:var(--card2);border:1px solid var(--line);border-radius:4px;padd
     <div class="msg" id="smtpMsg"></div>
   </section>
 
+  <div class="modal hidden" id="previewModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <b id="previewTitle">模板预览</b>
+        <span class="modal-sub" id="previewSubject"></span>
+        <div class="grow"></div>
+        <button type="button" id="previewClose">关闭</button>
+      </div>
+      <div class="modal-body"><iframe class="mail-frame" id="previewFrame" title="邮件模板预览"></iframe></div>
+    </div>
+  </div>
+
   <div class="safe">
     <b>隐私与安全</b>：收件邮箱与 Webhook 地址按账号隔离，仅本人可见；SMTP 密码只写入服务器
     <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，
@@ -167,12 +214,23 @@ const badge = (id, on, textOn, textOff) => {
   const el = $(id); el.className = 'badge ' + (on ? 'on' : 'off'); el.textContent = on ? textOn : textOff;
 };
 
+let curStyle = 'standard';
+
+function paintTemplate() {
+  document.querySelectorAll('.tpl').forEach(el => el.classList.toggle('active', el.dataset.style === curStyle));
+  $('tplBadge').textContent = curStyle === 'privacy' ? '隐私版' : '标准版';
+  $('tplBadge').className = 'badge ' + (curStyle === 'privacy' ? 'on' : 'off');
+}
+
 function paintProfile(p) {
   $('email').value = '';
   $('email').placeholder = p.has_email ? ('已保存：' + p.email + '（修改请重新输入）') : 'name@gmail.com';
   $('emailHint').textContent = p.has_email ? ('已保存：' + p.email + (p.email_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
   $('emailOn').checked = !!p.email_on;
   badge('emailStatus', p.email_on, '已开启', p.has_email ? '已关闭' : '未配置');
+
+  curStyle = p.mail_style === 'privacy' ? 'privacy' : 'standard';
+  paintTemplate();
 
   $('webhookType').innerHTML = (p.webhook_types || []).map(x =>
     `<option value="${x.value}">${x.label}</option>`).join('');
@@ -187,7 +245,9 @@ function paintProfile(p) {
 function paintSmtp(c) {
   $('smtpHost').value = c.host || '';
   $('smtpPort').value = c.port || 465;
-  $('smtpUser').value = c.user || '';
+  const masked = String(c.user || '').includes('***');
+  $('smtpUser').value = masked ? '' : (c.user || '');
+  $('smtpUser').placeholder = masked ? ('已保存：' + c.user + '（修改请重新输入）') : 'you@gmail.com';
   $('smtpPass').value = '';
   $('smtpPass').placeholder = c.has_password ? '已保存密码（留空沿用）' : '16 位应用专用密码';
   $('smtpFrom').value = c.from_name || '';
@@ -195,6 +255,28 @@ function paintSmtp(c) {
   $('smtpSsl').checked = !!c.ssl;
   $('smtpHint').textContent = c.user ? ('当前发件账号：' + c.user) : '';
   badge('smtpStatus', c.ready, '已就绪', c.has_password ? '待完善' : '未配置');
+}
+
+async function selectTemplate(style) {
+  try {
+    const d = await post('/api/notify/profile/save', { mail_style: style });
+    curStyle = style; paintProfile(d.data || {});
+    msg('tplMsg', '已切换为' + (style === 'privacy' ? '隐私版（今日理由速览）' : '标准版（今日买点速览）'), true);
+  } catch (e) { msg('tplMsg', e.message, false); }
+}
+
+async function previewTemplate(style) {
+  const btn = document.querySelector(`[data-preview="${style}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+  try {
+    const d = await post('/api/notify/template/preview', { style });
+    const x = d.data || {};
+    $('previewTitle').textContent = style === 'privacy' ? '隐私版模板预览' : '标准版模板预览';
+    $('previewSubject').textContent = '主题：' + (x.subject || '');
+    $('previewFrame').srcdoc = x.html || '';
+    $('previewModal').classList.remove('hidden');
+  } catch (e) { msg('tplMsg', '预览失败：' + e.message, false); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = '预览模板'; } }
 }
 
 async function load() {
@@ -209,6 +291,16 @@ async function load() {
   } catch (e) { $('smtpCard').classList.add('hidden'); }
 }
 $('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.href = '/'; };
+document.querySelectorAll('.tpl').forEach(el => el.addEventListener('click', e => {
+  if (e.target.closest('[data-preview]')) return;
+  if (el.dataset.style !== curStyle) selectTemplate(el.dataset.style);
+}));
+document.querySelectorAll('[data-preview]').forEach(btn => btn.addEventListener('click', e => {
+  e.stopPropagation(); previewTemplate(btn.dataset.preview);
+}));
+$('previewClose').onclick = () => $('previewModal').classList.add('hidden');
+$('previewModal').addEventListener('click', e => { if (e.target === $('previewModal')) $('previewModal').classList.add('hidden'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('previewModal').classList.add('hidden'); });
 
 $('emailSaveBtn').onclick = async () => {
   try {
@@ -219,7 +311,7 @@ $('emailSaveBtn').onclick = async () => {
 $('emailTestBtn').onclick = async () => {
   const btn = $('emailTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
   try {
-    const d = await post('/api/notify/test', { channel: 'email', email: $('email').value.trim() });
+    const d = await post('/api/notify/test', { channel: 'email', email: $('email').value.trim(), mail_style: curStyle });
     paintProfile(d.data || {}); msg('emailMsg', d.message || '测试邮件已发送', true);
   } catch (e) { msg('emailMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = '发送测试邮件'; }
@@ -252,7 +344,7 @@ $('smtpSaveBtn').onclick = async () => {
 $('smtpTestBtn').onclick = async () => {
   const btn = $('smtpTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
   try {
-    const d = await post('/api/notify/config/test', { to: $('email').value.trim() });
+    const d = await post('/api/notify/config/test', { to: $('email').value.trim(), style: curStyle });
     msg('smtpMsg', d.message || '测试邮件已发送', true);
   } catch (e) { msg('smtpMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = '发送测试邮件'; }

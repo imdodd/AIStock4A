@@ -128,11 +128,15 @@ def main(argv=None) -> int:
                 print(f"  [warn] {owner} 发件箱 SMTP 未配置，跳过邮件")
                 fail += 1
             else:
+                style = s.get("mail_style") or "standard"
+                if style not in mailer.MAIL_STYLES:
+                    style = "standard"
+                st, hb, tb = mailer.render_daily(day, rows, style=style)
                 try:
-                    mailer.send_email(s["email"], title, html_body, text_body)
+                    mailer.send_email(s["email"], st, hb, tb)
                     _mark(day, owner, "email", "sent")
                     ok += 1
-                    print(f"  [ok] {owner} 邮件 → {s['email']}")
+                    print(f"  [ok] {owner} 邮件({style}) → {s['email']}")
                 except Exception as e:                    # noqa: BLE001
                     _mark(day, owner, "email", "fail", f"{type(e).__name__}: {e}")
                     fail += 1

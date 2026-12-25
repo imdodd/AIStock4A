@@ -27,7 +27,7 @@ DEFAULT_DB_PATH = os.path.abspath(os.path.join(DATA_DIR, "astock.db"))
 # 桌面版打包后模块在 PYZ 内、__file__ 不指向真实目录，允许环境变量覆盖 DDL 路径。
 # 未设置时行为完全不变。
 SCHEMA_PATH = os.environ.get("ASTOCK_SCHEMA_PATH", "").strip() or os.path.join(HERE, "schema.sql")
-SCHEMA_VERSION = "1.3"   # 1.3: 加入消息推送订阅与去重日志（全部 CREATE TABLE IF NOT EXISTS，老库自动升级）
+SCHEMA_VERSION = "1.4"   # 1.4: notify_subscriptions 增加 mail_style 模板选择；1.3: 消息推送订阅与去重日志
 
 _VALID_BACKENDS = {"sqlite", "mysql", "postgres"}
 
@@ -135,6 +135,13 @@ def init_schema(conn: sqlite3.Connection, version: str = SCHEMA_VERSION) -> str:
     with open(SCHEMA_PATH, encoding="utf-8") as f:
         ddl = f.read()
     conn.executescript(ddl)
+    # CREATE TABLE IF NOT EXISTS 不会给已存在的老表补列，这里幂等补齐
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(notify_subscriptions)")}
+        if cols and "mail_style" not in cols:
+            conn.execute("ALTER TABLE notify_subscriptions ADD COLUMN mail_style TEXT NOT NULL DEFAULT 'standard'")
+    except sqlite3.Error:
+        pass
     conn.execute(
         "INSERT INTO schema_meta(key, value, updated_at) VALUES('schema_version', ?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",

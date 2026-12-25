@@ -32,6 +32,19 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 WEBHOOK_TYPES = ("feishu", "dingtalk", "wecom", "generic")
 WEBHOOK_LABELS = {"feishu": "飞书机器人", "dingtalk": "钉钉机器人",
                   "wecom": "企业微信机器人", "generic": "通用 JSON（Bark / Server酱 / n8n）"}
+MAIL_STYLES = ("standard", "privacy")
+MAIL_STYLE_LABELS = {"standard": "标准版 · 今日买点速览", "privacy": "隐私版 · 今日理由速览"}
+SAMPLE_ROWS = [
+    {"code": "sh603232", "name": "格尔软件", "chg": 10.01,
+     "framework": {"conclusion": {"base_framework": "混合博弈 · 常态", "score": 0.425}},
+     "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "阶梯式"}}},
+    {"code": "sz002439", "name": "启明星辰", "chg": 9.98,
+     "framework": {"conclusion": {"base_framework": "混合博弈 · 常态", "score": 0.425}},
+     "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "集中式"}}},
+    {"code": "sz002014", "name": "永新股份", "chg": 2.42,
+     "framework": {"conclusion": {"base_framework": "机构定价 · 常态", "score": 0.762}},
+     "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "集中式"}}},
+]
 
 
 def load_smtp() -> dict:
@@ -59,6 +72,8 @@ def save_smtp(payload: dict) -> dict:
     for k in ("host", "user", "from_name", "base_url"):
         if k in payload:
             cur[k] = str(payload.get(k) or "").strip()
+    if "***" in cur["user"]:
+        raise ValueError("发件账号不能是掩码，请填写完整邮箱地址")
     if "port" in payload:
         try:
             cur["port"] = int(payload["port"])
@@ -68,9 +83,9 @@ def save_smtp(payload: dict) -> dict:
             raise ValueError("端口超出范围")
     if "ssl" in payload:
         cur["ssl"] = bool(payload["ssl"])
-    pwd = str(payload.get("password") or "")
+    pwd = re.sub(r"\s+", "", str(payload.get("password") or ""))
     if pwd:
-        cur["password"] = pwd.strip()
+        cur["password"] = pwd
     if cur["host"] and not cur["ssl"] and cur["port"] == 465:
         cur["ssl"] = True
     os.makedirs(os.path.dirname(SECRET_FILE), exist_ok=True)
@@ -129,11 +144,15 @@ def base_url() -> str:
 
 
 def detail_url(code: str) -> str:
-    return base_url() + "/?focus=" + urllib.parse.quote(code) + "&tab=framework"
+    return base_url() + "/?focus=" + urllib.parse.quote(code) + "&tab=framework&v=2"
+
+
+def digest_url(day: str) -> str:
+    return base_url() + "/static/digest.html?date=" + urllib.parse.quote(day)
 
 
 def profile_url() -> str:
-    return base_url() + "/?tab=profile"
+    return base_url() + "/static/profile.html"
 
 
 def send_email(to: str, subject: str, html_body: str, text_body: str = "") -> None:
@@ -198,8 +217,17 @@ def _summary(row: dict) -> str:
     return " · ".join(parts) if parts else "评测概述待生成，点击查看详情"
 
 
-def render_daily(day: str, rows: list[dict]) -> tuple[str, str, str]:
-    """返回 (主题, HTML, 纯文本)。rows 为当日买点股，每项含 code/name/chg/评测字段。"""
+def render_daily(day: str, rows: list[dict], style: str = "standard",
+                 preview: bool = False) -> tuple[str, str, str]:
+    """返回 (主题, HTML, 纯文本)。rows 为当日买点股，每项含 code/name/chg/评测字段。
+
+    style=standard 为完整版；style=privacy 为隐私版（所有股票相关信息以 * 遮蔽，
+    仅保留一个「点击查看」按钮跳转到系统内今日速览页）。
+    """
+    if style not in MAIL_STYLES:
+        raise ValueError("不支持的邮件模板")
+    if style == "privacy":
+        return render_privacy(day, rows, preview=preview)
     n = len(rows)
     title = f"【A股复盘】{day[5:]} 共 {n} 只个股出现买点" if n else f"【A股复盘】{day[5:]} 今日无买点"
     up = [r.get("chg") for r in rows]
@@ -220,6 +248,7 @@ def render_daily(day: str, rows: list[dict]) -> tuple[str, str, str]:
         + ("今日买点速览" if n else "今日无买点") + '</div>'
         '<div style="font-size:13px;color:#dbe8ff">' + _e(day) + ' · ' +
         (f'共 <b style="color:#ffffff;font-size:18px">{n}</b> 只个股出现买点' if n else 'EOD 扫描未发现新买点，明日继续跟踪') +
+        (' · 版式预览（示意数据）' if preview else '') +
         '</div></td></tr>'
     )
     stats = (
@@ -317,6 +346,101 @@ def render_daily(day: str, rows: list[dict]) -> tuple[str, str, str]:
     return title, html_body, "\n".join(lines)
 
 
+def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[str, str, str]:
+    """隐私版：主题与正文不含任何股票信息，全部用 * 遮蔽，点击按钮回系统看真实内容。
+
+    行数固定为 3 行，避免通过行数反推当日买点数量；行内不放个股链接。
+    """
+    title = "今日理由速览"
+    note = " · 版式预览（示意数据）" if preview else ""
+    banner = (
+        '<tr><td style="background-color:#1e293b;background-image:linear-gradient(135deg,#0f172a 0%,#334155 55%,#475569 100%);'
+        'padding:28px 32px 26px;color:#ffffff">'
+        '<div style="font-size:11px;letter-spacing:1.6px;color:#cbd5e1;font-weight:600">个人通知 · 隐私版</div>'
+        '<div style="font-size:28px;line-height:1.3;font-weight:750;margin:10px 0 6px;color:#ffffff">'
+        '今日理由速览</div>'
+        '<div style="font-size:13px;color:#e2e8f0">' + _e(day) +
+        ' · 今日有 <b style="color:#ffffff;font-size:18px">*</b> 条新内容待查阅' + note +
+        '</div></td></tr>'
+    )
+    stats = (
+        '<tr><td style="padding:18px 32px 4px">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:8px 0">'
+        '<tr>'
+        '<td width="33%" style="background:#f4f6fa;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px">'
+        '<div style="font-size:11px;color:#64748b">更新条数</div>'
+        '<div style="font-size:20px;font-weight:750;color:#334155;margin-top:3px">*</div></td>'
+        '<td width="33%" style="background:#f4f6fa;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px">'
+        '<div style="font-size:11px;color:#64748b">内容摘要</div>'
+        '<div style="font-size:20px;font-weight:750;color:#334155;margin-top:3px">****</div></td>'
+        '<td width="33%" style="background:#f4f6fa;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px">'
+        '<div style="font-size:11px;color:#64748b">查阅状态</div>'
+        '<div style="font-size:20px;font-weight:750;color:#334155;margin-top:3px">待查看</div></td>'
+        '</tr></table></td></tr>'
+    )
+    trs = []
+    for i in range(3):
+        bg = "#ffffff" if i % 2 == 0 else "#fbfcfe"
+        trs.append(
+            f'<tr style="background:{bg}">'
+            f'<td style="padding:14px 12px;border-bottom:1px solid #eef1f7">'
+            '<div style="font-size:13px;font-weight:700;color:#334155">******</div>'
+            '<div style="font-size:11px;color:#94a3b8;font-family:monospace;margin-top:2px">*******</div></td>'
+            '<td style="padding:14px 10px;border-bottom:1px solid #eef1f7;font-size:13px;color:#94a3b8">*</td>'
+            '<td style="padding:14px 10px;border-bottom:1px solid #eef1f7;font-size:12px;color:#94a3b8">****************</td>'
+            '<td style="padding:14px 12px;border-bottom:1px solid #eef1f7;text-align:right">'
+            '<span style="display:inline-block;background:#eef2f7;color:#94a3b8;padding:6px 12px;'
+            'border-radius:8px;font-size:12px;font-weight:650">***</span></td>'
+            '</tr>'
+        )
+    url = _e(digest_url(day))
+    body = (
+        '<tr><td style="padding:20px 32px 6px;font-size:13px;color:#334155;line-height:1.7">'
+        '为方便在公共场合查阅，本邮件已将相关内容用 <b>*</b> 遮蔽。点击下方按钮进入系统，即可查看完整内容。'
+        '</td></tr>'
+        '<tr><td style="padding:10px 24px 18px">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;'
+        'border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">'
+        '<tr style="background:#eef2f7">'
+        '<th align="left" style="padding:11px 12px;font-size:11px;color:#475569;font-weight:700">条目</th>'
+        '<th align="left" style="padding:11px 10px;font-size:11px;color:#475569;font-weight:700">变动</th>'
+        '<th align="left" style="padding:11px 10px;font-size:11px;color:#475569;font-weight:700">摘要</th>'
+        '<th align="right" style="padding:11px 12px;font-size:11px;color:#475569;font-weight:700">操作</th>'
+        '</tr>' + "".join(trs) + '</table></td></tr>'
+        '<tr><td align="center" style="padding:6px 32px 22px">'
+        f'<a href="{url}" style="display:inline-block;background-color:#334155;'
+        'background-image:linear-gradient(135deg,#334155,#475569);'
+        'color:#ffffff!important;text-decoration:none;padding:12px 30px;border-radius:10px;'
+        'font-size:14px;font-weight:700;letter-spacing:.4px">点击查看今日详情 →</a>'
+        '<div style="font-size:11px;color:#94a3b8;margin-top:10px">点击进入系统后可见完整信息</div>'
+        '</td></tr>'
+    )
+    footer = (
+        '<tr><td style="background:#f7f9fc;border-top:1px solid #e8edf5;padding:18px 32px;'
+        'font-size:11px;color:#64748b;line-height:1.8">'
+        '本邮件由系统自动生成，仅为个人查阅提醒，内容请以系统内展示为准'
+        '<div style="margin-top:8px">'
+        f'<a href="{_e(profile_url())}" style="color:#475569;text-decoration:none;font-weight:600">'
+        '管理个人信息 / 关闭邮件推送</a></div></td></tr>'
+    )
+    html_body = (
+        '<!doctype html><html lang="zh-CN"><body style="margin:0;padding:0;background:#eef2f9;'
+        'font-family:Segoe UI,Microsoft YaHei,Arial,sans-serif">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f9;padding:24px 12px">'
+        '<tr><td align="center"><table role="presentation" width="640" cellpadding="0" cellspacing="0" '
+        'style="width:100%;max-width:640px;background:#ffffff;border-radius:16px;overflow:hidden;'
+        'box-shadow:0 10px 30px rgba(15,30,60,.08);border-collapse:separate">'
+        + banner + stats + body + footer + '</table></td></tr></table></body></html>'
+    )
+    text_body = "\n".join([
+        title, "", f"日期：{day}", "今日有 * 条新内容待查阅。",
+        "为方便在公共场合查阅，本邮件已将相关内容用 * 遮蔽。",
+        f"点击查看今日详情：{digest_url(day)}", "",
+        f"管理个人信息 / 关闭邮件推送：{profile_url()}",
+    ])
+    return title, html_body, text_body
+
+
 def send_webhook(url: str, wtype: str, day: str, rows: list[dict]) -> None:
     """向用户自建机器人推送盘后简报；失败直接抛异常由调用方记录。"""
     n = len(rows)
@@ -357,18 +481,8 @@ def send_webhook(url: str, wtype: str, day: str, rows: list[dict]) -> None:
             raise RuntimeError(f"HTTP {resp.status}")
 
 
-def send_test_email(to: str) -> None:
-    title = "【A股复盘分析平台】邮件推送测试"
-    html_body = (
-        '<div style="font-family:Segoe UI,Microsoft YaHei,sans-serif;max-width:560px;margin:0 auto;'
-        'padding:28px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;color:#0f172a">'
-        '<div style="font-size:20px;font-weight:750;color:#1d4ed8">邮件推送已连通</div>'
-        '<p style="font-size:13px;color:#334155;line-height:1.8;margin:12px 0 18px">'
-        '每日 EOD 完成后，你会收到当天买点股票的汇总邮件，包含涨跌幅、买点评测概述和直达详情的按钮。'
-        '如需关闭，可随时在「个人信息」中关闭邮件推送。</p>'
-        '<a href="' + _e(profile_url() or "/") + '" style="display:inline-block;background-color:#2563eb;'
-        'color:#ffffff!important;text-decoration:none;padding:9px 18px;border-radius:8px;font-size:12px;font-weight:650">'
-        '管理推送设置 →</a></div>'
-    )
-    send_email(to, title, html_body,
-               "邮件推送已连通。每日 EOD 完成后将收到当天买点汇总。以上为系统通知。")
+def send_test_email(to: str, style: str = "standard") -> None:
+    """用正式模板发一封版式预览（示意数据），同时验证发件通道。"""
+    title, html_body, text_body = render_daily(
+        datetime.now().strftime("%Y-%m-%d"), SAMPLE_ROWS, style=style, preview=True)
+    send_email(to, title, html_body, text_body)

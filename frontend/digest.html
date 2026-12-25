@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日理由速览 · 股票跟踪分析平台</title>
+<script>
+  try { var __t = localStorage.getItem('astock_theme'); if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t; } catch (e) {}
+</script>
+<style>
+:root{
+  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
+  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8; --violet:#a78bfa;
+  --up:#ff6b7a; --down:#45d6a8;
+}
+html[data-theme="light"]{
+  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
+  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52; --violet:#b6551a;
+  --up:#d93025; --down:#0f9d58; color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent)}
+.wrap{max-width:960px;margin:0 auto;padding:22px 20px 40px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.4px}
+h1 span{color:var(--violet)}
+.badge{font-size:11px;padding:3px 10px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
+.grow{flex:1}
+button,a.btn{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 15px;cursor:pointer;font-size:12px;font-family:inherit;text-decoration:none;display:inline-block}
+a.btn:hover,button:hover{border-color:var(--blue);color:var(--blue)}
+.banner{background:linear-gradient(135deg,#12326b,#1d4ed8 60%,#4f46e5);border-radius:14px;padding:24px 28px;color:#fff;margin-bottom:16px}
+.banner .kicker{font-size:11px;letter-spacing:1.6px;color:#a8c6ff;font-weight:600}
+.banner h2{font-size:26px;margin:8px 0 6px;font-weight:750}
+.banner .sub{font-size:13px;color:#dbe8ff}
+.banner .sub b{font-size:18px;color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:var(--sub);font-weight:700;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:14px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.code{font-size:11px;color:var(--sub);font-family:monospace;margin-top:2px}
+.up{color:var(--up);font-weight:700}
+.down{color:var(--down);font-weight:700}
+.summary{color:var(--sub);font-size:12px;line-height:1.6}
+a.go{display:inline-block;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff!important;text-decoration:none;
+  padding:8px 14px;border-radius:8px;font-size:12px;font-weight:650;white-space:nowrap}
+.empty{text-align:center;padding:40px 16px;color:var(--sub)}
+.empty b{display:block;font-size:15px;color:var(--txt);margin-bottom:6px}
+.foot{font-size:11px;color:var(--sub);margin-top:14px;line-height:1.8}
+.foot a{color:var(--blue);text-decoration:none}
+@media(max-width:640px){.wrap{padding:14px 12px 30px}.card{padding:12px 10px;overflow-x:auto}th,td{padding:10px 8px;white-space:nowrap}.summary{white-space:normal;min-width:180px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>今日理由速览 <span>· 完整内容</span></h1>
+    <span class="badge" id="dayBadge">加载中…</span>
+    <div class="grow"></div>
+    <a class="btn" href="/static/profile.html">个人信息 / 推送设置</a>
+    <a class="btn" href="/">返回主界面</a>
+  </header>
+
+  <div class="banner">
+    <div class="kicker">A股复盘分析平台 · 盘后买点明细</div>
+    <h2>今日买点速览</h2>
+    <div class="sub" id="bannerSub">正在读取当日数据…</div>
+  </div>
+
+  <div class="card" id="card">
+    <table>
+      <thead><tr><th>股票</th><th>今日涨幅</th><th>买点评测概述</th><th style="text-align:right">操作</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty hidden" id="empty"><b>今日无买点</b>EOD 扫描未发现新买点，明日继续跟踪。</div>
+  </div>
+
+  <div class="foot">
+    以上为数据分析，<b>不构成买卖建议</b> · 邮件内容默认遮蔽，仅本人可在此查看完整信息 ·
+    <a href="/static/profile.html">管理个人信息 / 关闭邮件推送</a>
+  </div>
+</div>
+<script src="/static/auth.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = (new URLSearchParams(location.search).get('date') || '').slice(0, 10);
+const headers = () => (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+
+async function load() {
+  try {
+    const r = await fetch('/api/notify/digest?date=' + encodeURIComponent(day), { headers: headers() });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    const x = d.data || {};
+    const items = x.items || [];
+    $('dayBadge').textContent = x.day || day || '今日';
+    $('bannerSub').innerHTML = (x.day || '') + ' · 共 <b>' + items.length + '</b> 只个股出现买点';
+    if (!items.length) {
+      $('empty').classList.remove('hidden');
+      document.querySelector('table').classList.add('hidden');
+      return;
+    }
+    $('tbody').innerHTML = items.map(it => {
+      let chg = '—', cls = '';
+      const n = Number(it.chg);
+      if (it.chg != null && !Number.isNaN(n)) {
+        chg = (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+        cls = n >= 0 ? 'up' : 'down';
+      }
+      return '<tr>'
+        + '<td><div style="font-weight:700">' + esc(it.name) + '</div><div class="code">' + esc(it.code) + '</div></td>'
+        + '<td class="' + cls + '">' + esc(chg) + '</td>'
+        + '<td class="summary">' + esc(it.summary) + '</td>'
+        + '<td style="text-align:right"><a class="go" href="' + esc(it.url) + '">查看详情 →</a></td>'
+        + '</tr>';
+    }).join('');
+  } catch (e) {
+    $('bannerSub').textContent = '加载失败：' + e.message;
+    $('empty').classList.remove('hidden');
+    $('empty').innerHTML = '<b>暂时无法读取数据</b>请稍后重试，或返回主界面查看。';
+    document.querySelector('table').classList.add('hidden');
+  }
+}
+load();
+</script>
+</body>
+</html>
