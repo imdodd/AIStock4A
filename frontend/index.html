@@ -305,15 +305,15 @@
   .cfg-tx b{font-size:12px;font-weight:600}
   .cfg-tx small{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cfg-arrow{margin-left:auto;color:var(--muted);font-size:12px}
-  /* ---- 菜单里的皮肤快切：点一下即生效，不必进配置页 ---- */
-  .cfg-theme{cursor:default}
-  .cfg-theme .cfg-ico{color:var(--softblue);border-color:rgba(138,182,255,.4)}
-  .theme-switch{margin-left:auto;display:flex;gap:2px;padding:2px;
+  /* ---- 顶栏外置皮肤快切：与个人账号并排，点一下即生效 ---- */
+  .top-theme{height:32px;margin-right:9px;align-items:center}
+  .theme-switch{display:flex;gap:2px;padding:2px;
     background:var(--panel2);border:1px solid var(--line);border-radius:7px;flex:0 0 auto}
   .theme-switch button{width:26px;height:22px;padding:0;border:0;border-radius:5px;
     background:transparent;color:var(--muted);font-size:12px;line-height:1;cursor:pointer}
   .theme-switch button:hover{color:var(--text);background:rgba(77,141,255,.12)}
   .theme-switch button.active{color:var(--softblue);background:rgba(77,141,255,.2)}
+  html[data-theme="light"] .theme-switch button.active{color:#c2520a;background:rgba(255,255,255,.42)}
   /* ---- 顶栏全局搜索：跨模块找股票 / 行业并直接定位 ---- */
   .gsearch{position:relative;display:flex;align-items:center;margin-left:6px;flex:0 0 auto}
   .gsearch input{width:214px;background:var(--panel2);border:1px solid var(--line);color:var(--text);
@@ -2275,6 +2275,10 @@
   </div>
   <div class="clock" id="clock">加载中…</div>
   <div class="user-wrap" id="userWrap">
+    <div class="theme-switch top-theme" id="topThemeSwitch" role="group" aria-label="界面风格" title="界面风格：深色 / 浅色">
+      <button type="button" data-theme-value="dark" title="深色">☾</button>
+      <button type="button" data-theme-value="light" title="浅色">☀</button>
+    </div>
     <button class="user-btn" id="userBtn" type="button" aria-haspopup="true" aria-expanded="false">登录 / 注册</button>
     <div class="user-menu" id="userMenu" hidden>
       <div class="um-head">当前账号<b id="umName">—</b></div>
@@ -2313,13 +2317,6 @@
       <a class="cfg-item" id="cfgMobilePreview" href="/?view=mobile">
         <span class="cfg-ico">▣</span><span class="cfg-tx"><b>手机预览</b><small>切换到移动端视图 · 可随时切回桌面版</small></span><span class="cfg-arrow">›</span>
       </a>
-      <div class="cfg-item cfg-theme" id="cfgThemeRow">
-        <span class="cfg-ico">◐</span><span class="cfg-tx"><b>界面风格</b><small id="cfgThemeHint">当前：深色 · 点击切换</small></span>
-        <span class="theme-switch" role="group" aria-label="界面风格">
-          <button type="button" data-theme-value="dark" title="深色">☾</button>
-          <button type="button" data-theme-value="light" title="浅色">☀</button>
-        </span>
-      </div>
     </div>
   </div>
 </header>
@@ -3087,18 +3084,16 @@
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 
-    // 界面风格：菜单里一点即切，本地立即生效并写回服务端 ui.json。
-    // 老版本后端没有 /api/ui/theme 时不阻塞切换，只提示未持久化。
-    const themeRow = document.getElementById('cfgThemeRow');
-    if (themeRow) {
+    // 界面风格：顶栏与个人账号并排，一点即切，本地立即生效并写回服务端 ui.json。
+    // 老版本后端没有 /api/ui/theme 时不阻塞切换，仅本机生效。
+    const themeSwitch = document.getElementById('topThemeSwitch');
+    if (themeSwitch) {
       const apply = t => {
         t = t === 'light' ? 'light' : 'dark';
         document.documentElement.dataset.theme = t;
         try { localStorage.setItem('astock_theme', t); } catch (_) {}
-        themeRow.querySelectorAll('[data-theme-value]').forEach(b =>
+        themeSwitch.querySelectorAll('[data-theme-value]').forEach(b =>
           b.classList.toggle('active', b.dataset.themeValue === t));
-        const hint = document.getElementById('cfgThemeHint');
-        if (hint) hint.textContent = '当前：' + (t === 'light' ? '浅色' : '深色');
         // 图表画在 canvas 上，颜色在生成 option 时就固化了，切主题后必须重绘。
         // CHART_CTX 里没有图表时（首屏 / 别的 tab）自然跳过，不影响启动。
         try {
@@ -3109,17 +3104,12 @@
       };
       window.__astockApplyTheme = apply;   // 启动时用服务端配置校准也走这里
       apply(document.documentElement.dataset.theme || 'light');
-      themeRow.querySelectorAll('[data-theme-value]').forEach(b => {
+      themeSwitch.querySelectorAll('[data-theme-value]').forEach(b => {
         b.addEventListener('click', async e => {
           e.stopPropagation();
           const t = b.dataset.themeValue;
           apply(t);
-          const hint = document.getElementById('cfgThemeHint');
-          try {
-            await apiSend('/api/ui/theme', 'POST', {theme: t});
-          } catch (_) {
-            if (hint) hint.textContent = '当前：' + (t === 'light' ? '浅色' : '深色') + '（仅本机，服务端未连通）';
-          }
+          try { await apiSend('/api/ui/theme', 'POST', {theme: t}); } catch (_) {}
         });
       });
     }
