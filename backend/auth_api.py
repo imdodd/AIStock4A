@@ -30,7 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 未登录也允许的路由：登录本身、健康检查、静态页、运维快照、文档。
 _PUBLIC_EXACT = {
-    "/api/auth/login", "/api/auth/register", "/api/health", "/api/upstream/status", "/",
+    "/api/auth/login", "/api/auth/register", "/api/auth/mode",
+    "/api/health", "/api/upstream/status", "/",
     "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
 }
 _PUBLIC_PREFIX = ("/static",)
@@ -125,6 +126,17 @@ def _require_admin(request: Request) -> dict:
     return user
 
 
+# ------------------------------------------------------------ 模式查询（公开）
+@router.get("/mode")
+def auth_mode(request: Request) -> dict:
+    """前端据此决定单机/多用户 UI；只回档位，绝不回密钥。"""
+    cfg = getattr(request.app.state, "auth_config", None)
+    if cfg is None:
+        cfg, _ = _ctx()
+    return {"mode": cfg.mode, "required": cfg.required,
+            "write_guard": cfg.write_guard, "allow_register": cfg.allow_register}
+
+
 # ------------------------------------------------------------ 登录 / 令牌
 @router.post("/login")
 def login(payload: dict = Body(...), request: Request = None) -> dict:
@@ -138,13 +150,14 @@ def login(payload: dict = Body(...), request: Request = None) -> dict:
 
 @router.post("/register")
 def register(payload: dict = Body(...), request: Request = None) -> dict:
-    """公开注册。默认关闭（AUTH_ALLOW_REGISTER=1 才开）；新用户 role 固定 user、
-    owner=username，不能自选 owner/role，防止越权建超管或挂到别人数据下。
+    """公开注册。由 AUTH_MODE / AUTH_ALLOW_REGISTER 决定（单机模式恒关）；
+    新用户 role 固定 user、owner=username，不能自选 owner/role，防止越权建超管
+    或挂到别人数据下。
     """
-    if (os.environ.get("AUTH_ALLOW_REGISTER") or "").strip().lower() not in (
-            "1", "true", "yes", "on"):
-        raise HTTPException(status_code=403, detail="注册未开放，请联系管理员建号")
     cfg, _ = _ctx()
+    if not cfg.allow_register:
+        raise HTTPException(status_code=403,
+                            detail="注册未开放，如需多用户使用请在 .env 设置 AUTH_MODE=multi")
     store = _store_from_request(request)
     username = (payload.get("username") or "").strip()
     password = payload.get("password") or ""

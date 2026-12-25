@@ -11,12 +11,16 @@ PBKDF2 密码哈希 hashlib 原生支持，完全符合 RFC 7519，且省掉一�
      （已 gitignore，chmod 600）并告警，仅用于影子期，生产必须显式设 env；
   4) 密码只存 PBKDF2 摘要，永不落明文、不进日志、不进快照。
 
-三个开关：
+两种使用模式 + 精细开关：
+  AUTH_MODE         single（默认，单机版免登录全功能）| multi（多用户，强制登录+开放注册）
+  未显式设置 AUTH_MODE 时，若存在任一旧 AUTH_* 变量则自动按 multi 兼容旧部署，
+  且全部沿用原默认值，保证线上已有配置零变化。
   AUTH_ENABLED      是否挂载认证接口（默认开；影子差分若要比对路由集合可设 0）
   AUTH_REQUIRED     是否全站强制鉴权（默认 0=宽松，无 token 落 default，保证现有前端可用；
                     生产确认后设 1，未登录请求一律 401）
   AUTH_WRITE_GUARD  精准防护（默认 1）：即使宽松档，改动持仓的写接口也必须登录，
                     避免「免登录浏览」被利用来删改他人持仓；设 0 关闭。
+  AUTH_ALLOW_REGISTER 公开注册开关（默认 0；multi 模式显式开启时默认 1）
 """
 from __future__ import annotations
 
@@ -104,24 +108,56 @@ def _load_secret() -> str:
         raise RuntimeError("无法准备 JWT 密钥，请设置环境变量 JWT_SECRET") from exc
 
 
+# 旧版部署只要出现任一认证变量，就认为是有意配置的多用户环境，自动兼容。
+_LEGACY_AUTH_KEYS = (
+    "AUTH_REQUIRED", "AUTH_WRITE_GUARD", "AUTH_ALLOW_REGISTER",
+    "AUTH_ADMIN_PASSWORD", "AUTH_ADMIN_USER",
+)
+
+
+def _explicit_mode() -> str | None:
+    raw = (os.environ.get("AUTH_MODE") or "").strip().lower()
+    if raw in ("single", "standalone", "local"):
+        return "single"
+    if raw in ("multi", "multiuser", "multi_user"):
+        return "multi"
+    return None
+
+
 class AuthConfig:
     def __init__(self) -> None:
         self.secret = _load_secret()
         self.access_ttl = _int_env("JWT_ACCESS_TTL", 2 * 3600)
         self.refresh_ttl = _int_env("JWT_REFRESH_TTL", 7 * 24 * 3600)
         self.enabled = _flag("AUTH_ENABLED", True)
-        self.required = _flag("AUTH_REQUIRED", False)
-        # 精准防护（默认开）：即使 AUTH_REQUIRED=0，也会改动持仓的写接口仍要求登录。
-        # 行情/关注/擒龙等所有读接口保持匿名可读，保住「按需登录」体验。
-        self.write_guard = _flag("AUTH_WRITE_GUARD", True)
         self.admin_user = (os.environ.get("AUTH_ADMIN_USER") or "admin").strip() or "admin"
         self.admin_password = os.environ.get("AUTH_ADMIN_PASSWORD") or ""
+
+        explicit = _explicit_mode()
+        legacy = any((os.environ.get(k) or "").strip() for k in _LEGACY_AUTH_KEYS)
+        self.mode = explicit or ("multi" if legacy else "single")
+        if self.mode == "single":
+            # 单机版：clone 后零配置，匿名落 owner=default，持仓读写全可用，不弹登录。
+            self.required = False
+            self.write_guard = False
+            self.allow_register = False
+        elif explicit == "multi":
+            # 显式开启多用户：默认强制登录 + 写保护 + 开放注册，旧变量仍可覆盖。
+            self.required = _flag("AUTH_REQUIRED", True)
+            self.write_guard = _flag("AUTH_WRITE_GUARD", True)
+            self.allow_register = _flag("AUTH_ALLOW_REGISTER", True)
+        else:
+            # 由旧变量推断的既有部署：完全沿用原默认值，保证升级零行为变化。
+            self.required = _flag("AUTH_REQUIRED", False)
+            self.write_guard = _flag("AUTH_WRITE_GUARD", True)
+            self.allow_register = _flag("AUTH_ALLOW_REGISTER", False)
 
     def describe(self) -> dict[str, Any]:
         """只回档位，不回密钥值。"""
         return {
+            "mode": self.mode,
             "enabled": self.enabled, "required": self.required,
-            "write_guard": self.write_guard,
+            "write_guard": self.write_guard, "allow_register": self.allow_register,
             "access_ttl": self.access_ttl, "refresh_ttl": self.refresh_ttl,
             "admin_user": self.admin_user,
             "secret_source": "env" if (os.environ.get("JWT_SECRET") or "").strip() else "file",

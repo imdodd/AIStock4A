@@ -5,11 +5,16 @@
  *   - 只在触碰「持仓」数据时要求登录：点持仓菜单、点股票池里标了「持仓」的标的；
  *   - 未登录时弹登录/注册框，登录后自动重放刚才被拦下的动作。
  *
+ * 两种使用模式（由后端 /api/auth/mode 决定）：
+ *   single（默认，单机版）：完全不弹登录框、不显示注册入口，requireLogin 直接放行；
+ *   multi（多用户）：维持按需登录与注册开关。
+ *
  * 暴露 window.AStockAuth：
  *   token() / setTokens(d) / clear() / isLogin()
+ *   mode() / isSingle() / loadMode()
  *   authHeaders()             → {} 或 {Authorization: Bearer ...}
- *   requireLogin(fn)          → 已登录直接 fn()；否则弹窗，登录成功后 fn()
- *   show(mode)                → 手动打开弹窗（mode='login'|'register'）
+ *   requireLogin(fn)          → 单机或已登录直接 fn()；否则弹窗，登录成功后 fn()
+ *   show(mode)                → 手动打开弹窗（mode='login'|'register'；单机模式不弹）
  */
 (function () {
   'use strict';
@@ -40,6 +45,38 @@
   function notifyChanged() {
     try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
   }
+
+  // ---------- 使用模式（单机 / 多用户）----------
+  var SINGLE_FALLBACK = { mode: 'single', required: false,
+                          write_guard: false, allow_register: false };
+  var MODE = null;                 // null = 尚未拉取，先按保守的多用户等接口返回
+  var _modePromise = null;
+  function applyModeUI() {
+    if (_modal) {
+      var regTab = _modal.querySelector('.auth-tabs button[data-m="register"]');
+      if (regTab) regTab.hidden = !(MODE && MODE.allow_register);
+      var tabs = _modal.querySelector('.auth-tabs');
+      if (tabs) tabs.hidden = !(MODE && MODE.allow_register);
+      if (_mode === 'register' && !(MODE && MODE.allow_register)) switchMode('login');
+    }
+    try { window.dispatchEvent(new CustomEvent('astock-mode-changed')); } catch (e) {}
+  }
+  function loadMode() {
+    if (_modePromise) return _modePromise;
+    _modePromise = api('/api/auth/mode', 'GET').then(function (d) {
+      MODE = (d && d.mode) ? d : SINGLE_FALLBACK;
+      applyModeUI();
+      return MODE;
+    }).catch(function () {
+      // 认证接口未挂载（AUTH_ENABLED=0）或网络异常 → 按单机免登录，不卡住用户
+      MODE = SINGLE_FALLBACK;
+      applyModeUI();
+      return MODE;
+    });
+    return _modePromise;
+  }
+  function mode() { return MODE ? MODE.mode : null; }
+  function isSingle() { return !!MODE && MODE.mode === 'single'; }
 
   // 401 自动续期：并发请求共用同一个 refresh，避免重复换票。
   // 成功 → 更新本地 token 并通知宿主刷新右上角/私有数据；
@@ -111,10 +148,11 @@
       + '    <div class="auth-msg" id="authMsg"></div>'
       + '    <button type="submit" class="auth-submit" id="authSubmit">登录</button>'
       + '  </form>'
-      + '  <div class="auth-foot" id="authFoot">注册默认由管理员开放；无账号请联系管理员</div>'
+      + '  <div class="auth-foot" id="authFoot"></div>'
       + '</div>';
     document.body.appendChild(wrap);
     _modal = wrap;
+    if (MODE) applyModeUI();
 
     wrap.querySelector('.auth-x').onclick = close;
     wrap.onclick = function (e) { if (e.target === wrap) close(); };
@@ -149,7 +187,9 @@
     w.querySelector('#authPass').placeholder = (m === 'login' ? '请输入密码' : '至少 8 位');
     w.querySelector('#authPass').autocomplete = (m === 'login' ? 'current-password' : 'new-password');
     w.querySelector('#authFoot').textContent = (m === 'login'
-      ? '注册默认由管理员开放；无账号请联系管理员'
+      ? ((MODE && MODE.allow_register)
+          ? '没有账号？点上方「注册」即可创建'
+          : '注册未开放，如需多用户使用请在 .env 设置 AUTH_MODE=multi')
       : '新注册账号为普通用户，仅能查看自己的数据');
     msg('');
   }
@@ -160,11 +200,14 @@
     el.className = 'auth-msg' + (text ? (isErr ? ' err' : ' ok') : '');
   }
 
-  function show(mode) {
+  function show(m) {
+    if (!MODE) { loadMode().then(function () { show(m); }); return false; }
+    if (isSingle()) return false;          // 单机模式：完全不弹登录/注册框
     var w = ensureModal();
-    switchMode(mode || 'login');
+    switchMode(m || 'login');
     w.classList.add('show');
     setTimeout(function () { w.querySelector('#authUser').focus(); }, 30);
+    return true;
   }
   function close() {
     if (_modal) _modal.classList.remove('show');
@@ -197,7 +240,8 @@
   }
 
   function requireLogin(fn) {
-    if (isLogin()) { fn(); return; }
+    if (!MODE) { loadMode().then(function () { requireLogin(fn); }); return; }
+    if (isSingle() || isLogin()) { fn(); return; }
     _pending = fn;
     show('login');
   }
@@ -209,6 +253,7 @@
       + '.auth-mask{position:fixed;inset:0;background:rgba(6,9,14,.72);display:none;align-items:center;'
       +   'justify-content:center;z-index:99999;backdrop-filter:blur(2px)}'
       + '.auth-mask.show{display:flex}'
+      + '.auth-box [hidden]{display:none!important}'
       + '.auth-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;'
       +   'padding:20px 22px;width:min(430px,92vw);max-width:92vw;box-shadow:0 18px 60px rgba(0,0,0,.55);'
       +   'color:var(--text);position:relative;font-family:inherit}'
@@ -240,7 +285,9 @@
 
   window.AStockAuth = {
     token: token, setTokens: setTokens, clear: clear, isLogin: isLogin,
+    mode: mode, isSingle: isSingle, loadMode: loadMode,
     user: user, authHeaders: authHeaders, api: api, refresh: refresh,
     requireLogin: requireLogin, show: show, close: close
   };
+  loadMode();
 })();

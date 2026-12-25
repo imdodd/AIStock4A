@@ -8591,15 +8591,25 @@
   }
   window.addEventListener('astock-auth-changed', () => { renderUserEntry(); reloadOwnerData(); });
 
-  // ---- 顶栏用户入口：未登录点开登录框，已登录可切换账号/退出 ----
+  // ---- 顶栏用户入口：单机模式显示「单机模式」不弹登录；多用户按需登录 ----
   function renderUserEntry() {
     const btn = $('#userBtn'), menu = $('#userMenu');
     if (!btn || !menu) return;
+    if (window.AStockAuth && AStockAuth.isSingle && AStockAuth.isSingle()) {
+      btn.textContent = '单机模式';
+      btn.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.title = '单机版免登录，持仓保存在本机；如需多用户请在 .env 设置 AUTH_MODE=multi，勿将单机模式暴露到公网';
+      menu.hidden = true;
+      return;
+    }
+    btn.title = '';
     const logged = window.AStockAuth && AStockAuth.isLogin();
     const u = (window.AStockAuth && AStockAuth.user()) || {};
     btn.textContent = logged ? (u.display_name || u.username || '已登录') : '登录 / 注册';
     btn.classList.toggle('logged', !!logged);
   }
+  window.addEventListener('astock-mode-changed', renderUserEntry);
   function closeUserMenu() {
     const menu = $('#userMenu'), btn = $('#userBtn');
     if (menu) menu.hidden = true;
@@ -8611,6 +8621,10 @@
     renderUserEntry();
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (window.AStockAuth && AStockAuth.isSingle && AStockAuth.isSingle()) {
+        toast('当前为单机模式，无需登录；多用户请在 .env 设置 AUTH_MODE=multi');
+        return;
+      }
       const logged = window.AStockAuth && AStockAuth.isLogin();
       if (!logged) { window.AStockAuth.show('login'); return; }
       const open = menu.hidden;

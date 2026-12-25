@@ -585,14 +585,17 @@ function paintMoves(){
 async function renderMore(){
   const host = $('#p-more');
   const u = window.AStockAuth ? AStockAuth.user() : null;
-  host.innerHTML = '<div class="m-card"><h3>功能入口</h3><div class="m-menu"><div>持仓 <small>需登录 · 收益与追踪</small></div><button data-more="holdings">进入 ›</button></div>'
+  const single = !!(window.AStockAuth && window.AStockAuth.isSingle && window.AStockAuth.isSingle());
+  host.innerHTML = '<div class="m-card"><h3>功能入口</h3><div class="m-menu"><div>持仓 <small>' + (single ? '收益与追踪' : '需登录 · 收益与追踪') + '</small></div><button data-more="holdings">进入 ›</button></div>'
     + '<div class="m-menu"><div>擒龙 <small>明日关注与阶段池</small></div><button data-more="dragon">进入 ›</button></div>'
     + '<div class="m-menu"><div>消息 <small>个股与公告资讯</small></div><button data-more="news">进入 ›</button></div></div>'
     + '<div class="m-card"><h3>显示与切换</h3>'
     + '<div class="m-menu"><div>界面风格 <small>深色 / 浅色同步桌面端</small></div><button data-more="theme">切换</button></div>'
     + '<div class="m-menu"><div>桌面版 <small>手机也可查看完整大屏</small></div><button data-more="desktop">切换 ›</button></div>'
-    + '<div class="m-menu"><div>账号 <small>' + he(u ? (u.username || u.name || '已登录') : '未登录') + '</small></div>'
-    + '<button data-more="auth">' + (u ? '退出' : '登录') + '</button></div></div>'
+    + (single
+      ? '<div class="m-menu"><div>账号 <small>单机模式 · 免登录</small></div></div>'
+      : '<div class="m-menu"><div>账号 <small>' + he(u ? (u.username || u.name || '已登录') : '未登录') + '</small></div>'
+        + '<button data-more="auth">' + (u ? '退出' : '登录') + '</button></div>') + '</div>'
     + '<div class="m-hint">移动端与桌面端共用同一套接口与数据口径 · 数据分析不构成买卖建议。</div>';
   host.querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
     const k = b.dataset.more;
