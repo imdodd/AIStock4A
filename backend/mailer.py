@@ -36,13 +36,31 @@ MAIL_STYLES = ("standard", "privacy")
 MAIL_STYLE_LABELS = {"standard": "标准版 · 今日买点速览", "privacy": "隐私版 · 今日理由速览"}
 SAMPLE_ROWS = [
     {"code": "sh603232", "name": "格尔软件", "chg": 10.01,
-     "framework": {"conclusion": {"base_framework": "混合博弈 · 常态", "score": 0.425}},
+     "framework": {
+         "conclusion": {"base_framework": "hybrid", "score": 0.425,
+                        "hype_reason": "题材+情绪驱动", "hype_tags": ["AI/大模型影子股", "算力"]},
+         "trace": {"hype_evidence": {
+             "tag": "涨停", "keywords": ["抗量子密码", "AI安全", "量子科技"],
+             "content": "公司原因：1、据格尔软件官微，公司抗量子密码方案整合国产后量子算法并兼容国际标准，已应用于银河证券项目；2、三季报显示公司陆续发布AI大模型应用安全护栏等AI安全产品。",
+             "profit_quality_flag": None, "company_denial": False}}},
      "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "阶梯式"}}},
     {"code": "sz002439", "name": "启明星辰", "chg": 9.98,
-     "framework": {"conclusion": {"base_framework": "混合博弈 · 常态", "score": 0.425}},
+     "framework": {
+         "conclusion": {"base_framework": "hybrid", "score": 0.425,
+                        "hype_reason": "题材+情绪驱动", "hype_tags": ["AI/大模型影子股"]},
+         "trace": {"hype_evidence": {
+             "tag": "涨停", "keywords": ["网络安全", "AI安全"],
+             "content": "行业原因：网络安全防御需求受关注，AI发现漏洞速度超过人工修复速度，带动安全板块走强。",
+             "profit_quality_flag": None, "company_denial": False}}},
      "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "集中式"}}},
     {"code": "sz002014", "name": "永新股份", "chg": 2.42,
-     "framework": {"conclusion": {"base_framework": "机构定价 · 常态", "score": 0.762}},
+     "framework": {
+         "conclusion": {"base_framework": "institution", "score": 0.762,
+                        "hype_reason": "题材+情绪驱动，业绩成色存疑", "hype_tags": ["业绩驱动"]},
+         "trace": {"hype_evidence": {
+             "tag": "", "keywords": [], "content": "",
+             "profit_quality_flag": "营收降但净利暴增，警惕公允价值/非经常性损益驱动",
+             "company_denial": False}}},
      "risk": {"risk_level": "mid"}, "input": {"chip_structure": {"structure": "集中式"}}},
 ]
 
@@ -190,31 +208,72 @@ def _chg_html(v) -> str:
     return f'<span style="color:{color};font-weight:700">{sign}{n:.2f}%</span>'
 
 
+def _clean_hype(text: str) -> str:
+    """清洗异动解读原文：去免责声明、压换行，优先取公司原因段。"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    s = re.sub(r"[（(]免责声明[：:][^）)]*[）)]", "", s).strip()
+    m = re.search(r"公司原因[：:]\s*(.*)", s)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    m = re.search(r"行业原因[：:]\s*(.*)", s)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    return s
+
+
 def _summary(row: dict) -> str:
-    """从 framework_traces/{code}_{date}.json 拼一句话评测概述。"""
+    """买点评测概述：主要展示「③ 上涨理由」内容（异动解读原文 / 题材 / 成色判定）。"""
     fr = row.get("framework") or {}
     c = fr.get("conclusion") or {}
+    tr = fr.get("trace") or {}
+    ev = tr.get("hype_evidence") or row.get("hype_evidence") or (row.get("input") or {}).get("hype_evidence") or {}
+
+    tag = str(ev.get("tag") or "").strip()
+    kws = [str(x).strip() for x in (ev.get("keywords") or []) if str(x).strip()]
+    tags = [str(x).strip() for x in (c.get("hype_tags") or []) if str(x).strip()]
+    reason = str(c.get("hype_reason") or "").strip()
+    lead_items = ([tag] if tag else []) + (kws[:2] or tags[:2])
+    lead = " / ".join(x for x in lead_items if x)
+    body = _clean_hype(ev.get("content"))
+    if not body:
+        body = "、".join(kws[:3]) or "/".join(tags[:2]) or reason
+    body = body[:140] + ("…" if len(body) > 140 else "")
+    parts = []
+    if lead:
+        parts.append(f"【{lead}】")
+    parts.append(body)
+    if reason and reason not in body:
+        parts.append(f"（{reason}）")
+    if ev.get("profit_quality_flag"):
+        parts.append("⚠利润质量存疑")
+    if ev.get("company_denial"):
+        parts.append("⚠公司自降温")
+    out = " ".join(parts).strip()
+    if out:
+        return out
+
+    # 老 trace 或缺失上涨理由时，退回框架得分 / 风险 / 筹码摘要
     risk = row.get("risk") or {}
     inp = row.get("input") or {}
-    parts = []
+    fallback = []
     if c.get("base_framework"):
-        parts.append(str(c["base_framework"]))
+        fallback.append(str(c["base_framework"]))
     score = c.get("score")
     if score is not None:
         try:
-            parts.append(f"得分 {float(score):.3f}")
+            fallback.append(f"得分 {float(score):.3f}")
         except (TypeError, ValueError):
             pass
     rmap = {"high": "高", "mid": "中", "low": "低"}
     rl = rmap.get(str(risk.get("risk_level") or "").lower())
     if rl:
-        parts.append(f"风险{rl}")
+        fallback.append(f"风险{rl}")
     cs = (inp.get("chip_structure") or {}).get("structure")
     if cs and cs != "—":
-        parts.append(str(cs))
-    if not parts and row.get("summary"):
+        fallback.append(str(cs))
+    if not fallback and row.get("summary"):
         return str(row["summary"])
-    return " · ".join(parts) if parts else "评测概述待生成，点击查看详情"
+    return " · ".join(fallback) if fallback else "评测概述待生成，点击查看详情"
 
 
 def render_daily(day: str, rows: list[dict], style: str = "standard",
@@ -290,7 +349,7 @@ def render_daily(day: str, rows: list[dict], style: str = "standard",
         body = (
             '<tr><td style="padding:20px 32px 6px;font-size:13px;color:#334155;line-height:1.7">'
             f'今天（{_e(day)}）EOD 扫描共 <b style="color:#1d4ed8">{n}</b> 只个股出现买点，'
-            '以下为买点评测概述。点击「查看详情」可直接回到系统查看完整评测、阶段成本与风险分析。'
+            '以下为上涨理由与评测概述。点击「查看详情」可直接回到系统查看完整评测、阶段成本与风险分析。'
             '</td></tr>'
             '<tr><td style="padding:10px 24px 18px">'
             '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;'
@@ -298,7 +357,7 @@ def render_daily(day: str, rows: list[dict], style: str = "standard",
             '<tr style="background:#eaf0fb">'
             '<th align="left" style="padding:11px 12px;font-size:11px;color:#1e3a6d;font-weight:700">股票</th>'
             '<th align="left" style="padding:11px 10px;font-size:11px;color:#1e3a6d;font-weight:700">今日涨幅</th>'
-            '<th align="left" style="padding:11px 10px;font-size:11px;color:#1e3a6d;font-weight:700">买点评测概述</th>'
+            '<th align="left" style="padding:11px 10px;font-size:11px;color:#1e3a6d;font-weight:700">上涨理由 / 评测概述</th>'
             '<th align="right" style="padding:11px 12px;font-size:11px;color:#1e3a6d;font-weight:700">操作</th>'
             '</tr>' + "".join(trs) + '</table></td></tr>'
         )
@@ -338,7 +397,7 @@ def render_daily(day: str, rows: list[dict], style: str = "standard",
         except (TypeError, ValueError):
             chg = "—"
         lines.append(f"· {r.get('name') or r.get('code')}（{r.get('code')}）  今日 {chg}")
-        lines.append(f"  评测概述：{_summary(r)}")
+        lines.append(f"  上涨理由 / 评测概述：{_summary(r)}")
         lines.append(f"  查看详情：{detail_url(r.get('code'))}")
     if not rows:
         lines.append("EOD 扫描未发现新买点，明日继续跟踪。")
@@ -447,7 +506,7 @@ def send_webhook(url: str, wtype: str, day: str, rows: list[dict]) -> None:
     title = f"A股复盘 {day[5:]} · 今日买点 {n} 只" if n else f"A股复盘 {day[5:]} · 今日无买点"
     md = [f"### {title}", ""]
     if n:
-        md.append("| 股票 | 今日涨幅 | 买点评测概述 | 详情 |")
+        md.append("| 股票 | 今日涨幅 | 上涨理由 / 评测概述 | 详情 |")
         md.append("|---|---|---|---|")
         for r in rows:
             try:
