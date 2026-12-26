@@ -251,11 +251,18 @@ def main():
                           last_signal=last_sig,
                           has_chart=True))
 
+    mdate = max((raw[c]["nodes"][-1]["date"] for c in INDEX_META
+                 if c in raw and raw[c].get("nodes")), default=SENTIMENT_FALLBACK["date"])
+    # 情绪抓取失败时 sentiment.json 会停在前一交易日；明确打标，前端不再悄悄
+    # 把昨天的涨跌家数当成今天显示（历史事故：指数已更新、情绪仍是前一天）。
+    sent = dict(SENTIMENT)
+    sent["stale"] = bool(sent.get("date") and sent["date"] < mdate)
+    if sent["stale"]:
+        print(f"[warn] 情绪数据滞后：sentiment.date={sent['date']} < market.date={mdate}")
     market = dict(
-        date=max((raw[c]["nodes"][-1]["date"] for c in INDEX_META
-                  if c in raw and raw[c].get("nodes")), default=SENTIMENT_FALLBACK["date"]),
+        date=mdate,
         generated_at=datetime.now().isoformat(timespec="seconds"),
-        indices=index_cards, sentiment=SENTIMENT,
+        indices=index_cards, sentiment=sent, sentiment_stale=sent["stale"],
         distribution=[dict(stage=k, name=STAGE_NAME[k], count=v) for k, v in sorted(dist.items())],
         s2_list=[s["name"] for s in sectors if s["sub"] in ("S2标准", "S2发展", "S2突破", "S2尝试")],
         coverage=dict(sectors_total=len(smeta), sectors_with_chart=sum(1 for s in sectors if s["has_chart"]),

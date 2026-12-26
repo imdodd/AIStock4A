@@ -304,6 +304,7 @@
       + '.auth-title{margin:0 0 4px;font-size:15px;padding-right:26px;font-weight:600;line-height:1.4}'
       + '.auth-desc{font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.6}'
       + '.auth-tabs{display:flex;gap:6px;margin-bottom:14px}'
+      + '.auth-tabs[hidden],.auth-tabs button[hidden]{display:none}'
       + '.auth-tabs button{flex:1;background:transparent;border:1px solid transparent;color:var(--muted);'
       +   'padding:7px 18px;border-radius:8px;cursor:pointer;font-size:14px}'
       + '.auth-tabs button:hover{color:var(--text);background:var(--panel2)}'

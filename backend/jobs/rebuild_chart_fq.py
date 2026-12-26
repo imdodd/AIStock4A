@@ -76,6 +76,10 @@ def _chart_codes() -> list[str]:
     for fn in sorted(os.listdir(CHARTS)):
         if fn.endswith(".json") and not fn.startswith("_"):
             c = fn[:-5]
+            # 三口径缓存按 fq 隔离后会有 {code}_bfq / {code}_hfq 文件，
+            # 它们不是股票代码，混进扫描列表会当成一只「股票」去联网取数。
+            if c.endswith(("_bfq", "_hfq")):
+                continue
             if not c.startswith(("pt", "sh000", "sz399")):
                 out.append(c)
     return out

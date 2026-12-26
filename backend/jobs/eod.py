@@ -185,6 +185,12 @@ def main(argv=None) -> int:
         if not fetch_ok:
             log("  抓取失败，继续用本地数据构建快照", fh)
 
+        # ①′ 情绪补抓：① 里东财接口遇熔断时 sentiment.json 会停在前一交易日，
+        #     ② 直接把它写进 market.json，前端「市场统计」就悄悄显示昨天的涨跌家数。
+        #     --sentiment-only 自带日期校验与有限重试，已是当日则秒退。
+        run([sys.executable, "-m", "jobs.fetch_daily", "--sentiment-only"],
+            fh, "①′ 市场情绪补抓")
+
     snap_ok = run([sys.executable, "-m", "jobs.build_snapshot"], fh, "② 构建阶段/关键点快照")
     if not snap_ok:
         log("[FAIL] 快照构建失败，管道中止", fh)
@@ -297,6 +303,16 @@ def main(argv=None) -> int:
     else:
         run([sys.executable, "-m", "jobs.send_daily_notify"], fh,
             "⑩ 盘后买点推送（邮件 / Webhook）")
+
+    # ⑪ 末根收盘价复核：①③⑦ 任一步在盘中跑过，都可能把当日盘中价写进
+    #     raw/klines.json 或 charts 缓存，之后因「日期已最新」被增量判断跳过。
+    #     用腾讯批量行情拿当日定稿收盘价核对并整段重算偏差股缓存，
+    #     保证前/后/不复权三口径末根一致。失败只记日志，不影响 EOD 退出码。
+    if skip_fetch:
+        log("○ 跳过末根收盘价复核（--skip-fetch 离线模式）", fh)
+    else:
+        run([sys.executable, "-m", "jobs.verify_close", "--fix"], fh,
+            "⑪ 末根收盘价复核")
 
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()

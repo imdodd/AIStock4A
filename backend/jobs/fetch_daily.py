@@ -14,6 +14,7 @@
     python -m jobs.fetch_daily --force         # 忽略最新判断，全部重抓最近 60 根
     python -m jobs.fetch_daily --only sh000001,sh000688
     python -m jobs.fetch_daily --limit 500 --no-sentiment
+    python -m jobs.fetch_daily --sentiment-only  # 只补抓市场情绪（EOD ①′ 用）
 """
 from __future__ import annotations
 
@@ -25,6 +26,9 @@ import time
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import env_loader  # noqa: E402
+env_loader.load_env()
 
 from config import universe
 from datasource import get_source
@@ -95,12 +99,52 @@ def save_store(store: dict):
     os.replace(tmp, KLINE_FILE)
 
 
+def market_date_of(store: dict) -> str | None:
+    """零联网取最新交易日：与 build_snapshot 同口径，看指数末根。"""
+    ds = [store[c][-1]["date"] for c in universe.INDEX_META if store.get(c)]
+    return max(ds) if ds else None
+
+
+def current_sentiment_date() -> str | None:
+    try:
+        return (json.load(open(SENTIMENT_FILE, encoding="utf-8")) or {}).get("date")
+    except Exception:
+        return None
+
+
+def fetch_sentiment_with_retry(src, market_date: str | None, fh) -> tuple[bool, dict | None]:
+    """抓市场情绪：校验 qdate 必须等于最新交易日，失败有限重试，绝不写入落后数据。
+
+    东财接口熔断时旧实现只打一条日志就放过，sentiment.json 会停在前一交易日，
+    build_snapshot 再把它原样写进 market.json，前端「市场统计」就悄悄显示昨天的数。
+    """
+    for attempt in range(1, 4):
+        try:
+            s = src.fetch_sentiment()
+            if market_date and s.get("date") != market_date:
+                raise RuntimeError(f"情绪日期 {s.get('date')} 与最新交易日 {market_date} 不一致")
+            s["fetched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            json.dump(s, open(SENTIMENT_FILE, "w", encoding="utf-8"),
+                      ensure_ascii=False, indent=1)
+            log(f"   上涨 {s['up']} / 下跌 {s['down']} / 涨停 {s['limit_up']} / "
+                f"跌停 {s['limit_down']} → {SENTIMENT_FILE}", fh)
+            return True, s
+        except Exception as e:
+            log(f"   [warn] 情绪抓取第 {attempt}/3 次失败：{type(e).__name__}: {e}", fh)
+            if attempt < 3:
+                time.sleep(2)
+    log("   [error] 情绪抓取未成功，保留原有 sentiment.json（快照将标记数据滞后）", fh)
+    return False, None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="每日行情抓取")
     ap.add_argument("--force", action="store_true", help="忽略最新判断，全部重抓")
     ap.add_argument("--only", default="", help="只抓指定代码，逗号分隔")
     ap.add_argument("--limit", type=int, default=0, help="覆盖抓取根数")
     ap.add_argument("--no-sentiment", action="store_true", help="跳过市场情绪")
+    ap.add_argument("--sentiment-only", action="store_true",
+                    help="只补抓市场情绪（不抓 K 线；已是最新交易日则秒退）")
     ap.add_argument("--no-pool", action="store_true", help="不含历史信号股池")
     args = ap.parse_args(argv)
 
@@ -127,6 +171,16 @@ def main(argv=None) -> int:
 
     src = get_source()
     try:
+        # ---- 情绪补抓模式：EOD 在 ① 之后单独调一次，堵住东财熔断导致的日期滞后
+        if args.sentiment_only:
+            md = market_date_of(store)
+            log(f"仅补抓市场情绪 · 最新交易日 = {md}", fh)
+            if md and current_sentiment_date() == md:
+                log(f"   情绪已是最新交易日 {md}，跳过", fh)
+                return 0
+            ok, _ = fetch_sentiment_with_retry(src, md, fh)
+            return 0 if ok else 1
+
         # ---- 第一步：先抓指数，确定最新交易日
         index_codes = list(universe.INDEX_META)
         log("① 抓取指数确定最新交易日 …", fh)
@@ -203,18 +257,7 @@ def main(argv=None) -> int:
         sentiment_ok = False
         if not args.no_sentiment:
             log("④ 抓取市场情绪 …", fh)
-            try:
-                s = src.fetch_sentiment()
-                s["fetched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                if market_date and s.get("date") != market_date:
-                    log(f"   [warn] 情绪日期 {s.get('date')} 与最新交易日 {market_date} 不一致", fh)
-                json.dump(s, open(SENTIMENT_FILE, "w", encoding="utf-8"),
-                          ensure_ascii=False, indent=1)
-                log(f"   上涨 {s['up']} / 下跌 {s['down']} / 涨停 {s['limit_up']} / "
-                    f"跌停 {s['limit_down']} → {SENTIMENT_FILE}", fh)
-                sentiment_ok = True
-            except Exception as e:
-                log(f"   [error] 情绪抓取失败：{e}（快照将回退到上一次的值）", fh)
+            sentiment_ok, _ = fetch_sentiment_with_retry(src, market_date, fh)
 
         cost = time.time() - t0
         log(f"完成，耗时 {cost:.1f}s · 接口调用 {src.client.call_count if hasattr(src, 'client') else '-'} 次", fh)

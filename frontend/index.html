@@ -292,6 +292,7 @@
   .cfg-head{display:flex;justify-content:space-between;align-items:center;padding:5px 8px 7px;
     font-size:10px;color:var(--muted);letter-spacing:.4px;border-bottom:1px solid var(--line);margin-bottom:5px}
   .cfg-head span{font-size:9px;color:var(--cfgs);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cfg-item[hidden]{display:none}
   .cfg-item{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:7px;
     text-decoration:none;color:var(--text);cursor:pointer}
   .cfg-item:hover{background:rgba(77,141,255,.14)}
@@ -390,7 +391,9 @@
   .panel + .panel{margin-top:12px}
   .panel h3{margin:0 0 12px;font-size:14px;font-weight:600;color:var(--soft);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .hint{font-size:10px;font-weight:400;color:var(--muted)}
+  .hint.stale{color:var(--up);font-weight:600}
   .panel h3 .hint{font-size:10px;font-weight:400;color:var(--muted)}
+  .panel h3 .hint.stale{color:var(--up);font-weight:600}
   .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
   .card .name{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;align-items:center}
   .card .price{font-size:22px;font-weight:700;margin:6px 0 2px;font-variant-numeric:tabular-nums}
@@ -4196,7 +4199,9 @@
     ];
     $('#sentimentCards').innerHTML = items.map(x => `
       <div class="item"><div class="k">${x.k}</div><div class="v ${x.cls}">${x.v}</div><div class="sub">${x.sub}</div></div>`).join('');
-    $('#sentHint').textContent = `EOD · ${s.date || m.date}`;
+    const stale = !!(s.stale ?? (s.date && m.date && s.date < m.date));
+    $('#sentHint').textContent = stale ? `数据滞后 · 情绪截至 ${s.date || '—'}` : `EOD · ${s.date || m.date}`;
+    $('#sentHint').classList.toggle('stale', stale);
 
     const total = m.coverage ? m.coverage.sectors_total : 124;
     $('#distBars').innerHTML = m.distribution.map(d => `
