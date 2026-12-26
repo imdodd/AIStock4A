@@ -7,10 +7,10 @@ from datetime import datetime
 from fastapi import APIRouter, Body, HTTPException, Request
 
 import mailer
+from admin_guard import is_admin, require_admin
 from auth import current_owner
 
 router = APIRouter(prefix="/api/notify", tags=["notify"])
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _conn():
@@ -22,19 +22,8 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _is_admin(request: Request) -> bool:
-    user = getattr(request.state, "user", None)
-    return bool(user and user.get("role") == "admin")
-
-
-def _is_local(request: Request) -> bool:
-    host = (request.client.host if request.client else "") or ""
-    return host in _LOCAL_HOSTS
-
-
 def _check_admin(request: Request) -> None:
-    if not (_is_admin(request) or _is_local(request)):
-        raise HTTPException(403, "邮箱服务配置仅管理员或本机可操作")
+    require_admin(request, "邮箱服务配置仅超级管理员可操作")
 
 
 def _row(owner: str) -> dict:
@@ -84,12 +73,12 @@ def _mask(s: str, keep: int = 4) -> str:
     return s[:keep] + "***" + s[-4:] if len(s) > keep + 4 else "***"
 
 
-def view_profile(owner: str) -> dict:
+def view_profile(owner: str, admin: bool = False) -> dict:
     r = _row(owner)
     email = r.get("email") or ""
     webhook = r.get("webhook") or ""
     wtype = r.get("webhook_type") or "feishu"
-    return {
+    d = {
         "email": _mask(email, 3), "has_email": bool(email),
         "email_on": bool(r.get("email_on")), "email_verified": bool(r.get("email_verified")),
         "webhook": _mask(webhook, 8), "has_webhook": bool(webhook),
@@ -98,10 +87,13 @@ def view_profile(owner: str) -> dict:
         "webhook_types": [{"value": k, "label": mailer.WEBHOOK_LABELS[k]} for k in mailer.WEBHOOK_TYPES],
         "mail_style": r.get("mail_style") if r.get("mail_style") in mailer.MAIL_STYLES else "standard",
         "mail_styles": [{"value": k, "label": mailer.MAIL_STYLE_LABELS[k]} for k in mailer.MAIL_STYLES],
-        "smtp_ready": mailer.smtp_ready(),
-        "base_url": mailer.base_url(),
         "verified_at": r.get("verified_at"),
     }
+    # 发件箱服务状态与系统访问地址属于管理员信息，普通用户不下发。
+    if admin:
+        d["smtp_ready"] = mailer.smtp_ready()
+        d["base_url"] = mailer.base_url()
+    return d
 
 
 # ---------------------------------------------------------------- 发件箱 SMTP（管理员 / 本机）
@@ -140,7 +132,7 @@ def smtp_test(payload: dict = Body(...), request: Request = None) -> dict:
 # ---------------------------------------------------------------- 个人信息（按 owner 隔离）
 @router.post("/profile")
 def get_profile(request: Request) -> dict:
-    return {"code": 0, "data": view_profile(current_owner.get() or "default")}
+    return {"code": 0, "data": view_profile(current_owner.get() or "default", is_admin(request))}
 
 
 @router.post("/profile/save")
@@ -178,7 +170,7 @@ def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
     _upsert(owner, email=email, email_on=int(email_on), webhook=webhook,
             webhook_type=wtype, webhook_on=int(webhook_on), mail_style=style,
             email_verified=email_verified, webhook_verified=webhook_verified)
-    return {"code": 0, "data": view_profile(owner), "message": "个人信息已保存"}
+    return {"code": 0, "data": view_profile(owner, is_admin(request)), "message": "个人信息已保存"}
 
 
 @router.post("/test")
@@ -215,7 +207,7 @@ def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
         res["webhook"] = "测试消息已发送，Webhook 推送已自动开启"
     else:
         raise HTTPException(400, "channel 仅支持 email / webhook")
-    return {"code": 0, "data": view_profile(owner), "message": "；".join(res.values())}
+    return {"code": 0, "data": view_profile(owner, is_admin(request)), "message": "；".join(res.values())}
 
 
 @router.post("/template/preview")

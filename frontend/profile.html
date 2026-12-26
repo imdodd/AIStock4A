@@ -120,14 +120,15 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
       </div>
       <div class="tpl" data-style="privacy">
         <div class="tpl-top"><span class="tpl-dot"></span>隐私版 · 今日礼物<span class="tpl-tag privacy">全 * 遮蔽</span></div>
-        <p>主题与正文不含任何股票信息，股票、涨幅与评测全部用 * 显示，且固定占位行数不泄露数量；点「点击查看今日详情」回到系统即可看到真实内容。</p>
+        <p>主题与正文不含任何股票信息，股票、涨幅与评测全部用 * 显示，且固定占位行数不泄露数量；点「点击查看今日详情」即可在本页查看真实内容。</p>
         <button type="button" data-preview="privacy">预览模板</button>
       </div>
     </div>
     <div class="msg" id="tplMsg"></div>
   </section>
 
-  <section class="card">
+  <!-- Webhook 推送入口暂隐，待用户开通机器人账号后再移除 hidden 恢复 -->
+  <section class="card hidden" id="webhookCard">
     <div class="card-head"><h2>Webhook 推送</h2><span class="badge off" id="webhookStatus">未开启</span></div>
     <p class="desc">也可以把同一份盘后买点简报推到飞书、钉钉、企业微信或自建服务，与邮箱可同时开启。</p>
     <div class="grid">
@@ -184,7 +185,7 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
   </div>
 
   <div class="safe">
-    <b>隐私与安全</b>：收件邮箱与 Webhook 地址按账号隔离，仅本人可见；SMTP 密码只写入服务器
+    <b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器
     <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，
     只允许管理员或本机修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。
   </div>
@@ -239,7 +240,11 @@ function paintProfile(p) {
   $('webhookHint').textContent = p.has_webhook ? ('已保存：' + p.webhook + (p.webhook_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
   $('webhookOn').checked = !!p.webhook_on;
   badge('webhookStatus', p.webhook_on, '已开启', p.has_webhook ? '已关闭' : '未配置');
-  $('modeBadge').textContent = p.smtp_ready ? '发件服务已就绪' : '等待配置发件邮箱服务';
+  if (p.smtp_ready !== undefined) {
+    $('modeBadge').textContent = p.smtp_ready ? '发件服务已就绪' : '等待配置发件邮箱服务';
+  } else {
+    $('modeBadge').textContent = p.email_on ? '邮件推送已开启' : '个人推送设置';
+  }
 }
 
 function paintSmtp(c) {
@@ -279,16 +284,32 @@ async function previewTemplate(style) {
   finally { if (btn) { btn.disabled = false; btn.textContent = '预览模板'; } }
 }
 
+let isAdminUser = false;
 async function load() {
+  try {
+    if (window.AStockAuth && AStockAuth.loadMe) await AStockAuth.loadMe();
+    isAdminUser = !!(window.AStockAuth && AStockAuth.isAdmin());
+  } catch (e) { isAdminUser = false; }
   try {
     const p = await post('/api/notify/profile');
     paintProfile(p.data || {});
   } catch (e) { msg('emailMsg', '加载个人信息失败：' + e.message, false); }
-  try {
-    const c = await post('/api/notify/config/state');
-    $('smtpCard').classList.remove('hidden');
-    paintSmtp(c.data || {});
-  } catch (e) { $('smtpCard').classList.add('hidden'); }
+  // 发件箱 SMTP 属于管理员信息：非管理员连状态查询都不发，卡片始终隐藏。
+  if (isAdminUser) {
+    try {
+      const c = await post('/api/notify/config/state');
+      $('smtpCard').classList.remove('hidden');
+      paintSmtp(c.data || {});
+    } catch (e) { $('smtpCard').classList.add('hidden'); }
+  } else {
+    $('smtpCard').classList.add('hidden');
+  }
+  const safe = document.querySelector('.safe');
+  if (safe) {
+    safe.innerHTML = isAdminUser
+      ? '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器 <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，仅超级管理员可修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。'
+      : '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；发件服务由管理员统一维护。邮件内容仅为数据分析，<b>不构成买卖建议</b>。';
+  }
 }
 $('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.href = '/'; };
 document.querySelectorAll('.tpl').forEach(el => el.addEventListener('click', e => {

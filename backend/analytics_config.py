@@ -9,6 +9,7 @@ import os
 import re
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from admin_guard import is_admin, require_admin
 from data_paths import DATA_DIR
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
@@ -38,18 +39,13 @@ def load() -> dict:
     return dict(DEFAULT)
 
 
-def _is_admin(request: Request) -> bool:
-    user = getattr(request.state, "user", None)
-    return bool(user and user.get("role") == "admin")
-
-
 def view_config(request: Request) -> dict:
     cfg = load()
     mid = cfg["measurement_id"]
     cfg["valid_id"] = valid_id(mid)
     # 是否实际注入脚本：开启 + ID 合法 + 未命中管理员排除
     cfg["track"] = bool(cfg["enabled"] and cfg["valid_id"]
-                        and not (cfg["exclude_admin"] and _is_admin(request)))
+                        and not (cfg["exclude_admin"] and is_admin(request)))
     return cfg
 
 
@@ -72,11 +68,25 @@ def save(payload: dict) -> dict:
 
 @router.post("/config")
 def get_config(request: Request) -> dict:
+    """页面注入用的最小配置；普通用户只拿得到实际要注入的跟踪 ID。"""
+    cfg = view_config(request)
+    if is_admin(request):
+        return {"code": 0, "data": cfg}
+    return {"code": 0, "data": {
+        "enabled": cfg["track"], "track": cfg["track"],
+        "valid_id": cfg["track"],
+        "measurement_id": cfg["measurement_id"] if cfg["track"] else "",
+    }}
+
+
+@router.post("/manage")
+def manage_config(request: Request) -> dict:
+    """管理页读取完整配置，仅超级管理员可访问。"""
+    require_admin(request, "仅超级管理员可访问访问统计设置")
     return {"code": 0, "data": view_config(request)}
 
 
 @router.post("/save")
 def save_config(payload: dict = Body(...), request: Request = None) -> dict:
-    if not _is_admin(request):
-        raise HTTPException(403, "仅超级管理员可修改访问统计配置")
+    require_admin(request, "仅超级管理员可修改访问统计配置")
     return {"code": 0, "data": save(payload)}

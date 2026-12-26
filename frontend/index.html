@@ -2302,17 +2302,17 @@
       <a class="cfg-item" data-page="autotrade.html" href="/static/autotrade.html">
         <span class="cfg-ico">⇄</span><span class="cfg-tx"><b>自动交易设置</b><small>开关 / 每只金额 / 止损阈值、试算与立即执行</small></span><span class="cfg-arrow">›</span>
       </a>
-      <a class="cfg-item" data-page="jobs.html" href="/static/jobs.html">
+      <a class="cfg-item" data-page="jobs.html" data-admin-only="1" href="/static/jobs.html">
         <span class="cfg-ico">◷</span><span class="cfg-tx"><b>调度任务管理</b><small>启停、cron、手工触发与运行记录</small></span><span class="cfg-arrow">›</span>
       </a>
-      <a class="cfg-item" data-page="ops.html" href="/static/ops.html">
+      <a class="cfg-item" data-page="ops.html" data-admin-only="1" href="/static/ops.html">
         <span class="cfg-ico">▤</span><span class="cfg-tx"><b>运行监控</b><small>实例状态、数据目录与每日差分</small></span><span class="cfg-arrow">›</span>
       </a>
-      <a class="cfg-item" data-page="analytics.html" href="/static/analytics.html">
+      <a class="cfg-item" data-page="analytics.html" data-admin-only="1" href="/static/analytics.html">
         <span class="cfg-ico" style="color:#45d6c8;border-color:rgba(69,214,200,.35)">◉</span><span class="cfg-tx"><b>访问统计设置</b><small>Google Analytics 开关与跟踪代码（默认关闭）</small></span><span class="cfg-arrow">›</span>
       </a>
       <a class="cfg-item" data-page="profile.html" href="/static/profile.html">
-        <span class="cfg-ico" style="color:#ffc069;border-color:rgba(255,192,105,.35)">✉</span><span class="cfg-tx"><b>邮件与消息推送</b><small>发件箱 SMTP、收件邮箱、飞书 / 钉钉 Webhook</small></span><span class="cfg-arrow">›</span>
+        <span class="cfg-ico" style="color:#ffc069;border-color:rgba(255,192,105,.35)">✉</span><span class="cfg-tx"><b>邮件与消息推送</b><small id="cfgProfileSub">发件箱 SMTP、收件邮箱、礼物隐私模板</small></span><span class="cfg-arrow">›</span>
       </a>
       <a class="cfg-item" id="cfgMobilePreview" href="/?view=mobile">
         <span class="cfg-ico">▣</span><span class="cfg-tx"><b>手机预览</b><small>切换到移动端视图 · 可随时切回桌面版</small></span><span class="cfg-arrow">›</span>
@@ -3067,8 +3067,18 @@
     };
     document.getElementById('cfgHost').textContent = location.host || '静态预览';
     menu.querySelectorAll('a.cfg-item').forEach(a => {
-      a.href = '/static/' + a.dataset.page + suffix();
+      if (a.dataset.page) a.href = '/static/' + a.dataset.page + suffix();
     });
+    // 角色菜单：调度 / 监控 / 访问统计仅超管可见；LLM 密钥与自动交易按 owner 隔离，每人可见自己的。
+    const applyCfgRole = () => {
+      const admin = !!(window.AStockAuth && AStockAuth.isAdmin());
+      menu.querySelectorAll('a.cfg-item[data-admin-only]').forEach(a => { a.hidden = !admin; });
+      const sub = document.getElementById('cfgProfileSub');
+      if (sub) sub.textContent = admin ? '发件箱 SMTP、收件邮箱、礼物隐私模板'
+                                        : '收件邮箱、礼物隐私模板';
+    };
+    applyCfgRole();
+    document.addEventListener('astock-role-changed', applyCfgRole);
     const close = () => {
       menu.hidden = true; btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
     };

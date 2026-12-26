@@ -138,6 +138,35 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 
 <div id="alert"></div>
 
+<section class="card" id="personalCard">
+  <h2>个人 LLM 密钥（仅本人可见）</h2>
+  <p class="desc">每个账号独立保存，优先于系统默认通道使用；不填则沿用系统默认配置。密钥只写入服务器个人目录，页面与接口永不回显明文。</p>
+  <div class="status">
+    <span>当前状态</span><span class="chip no" id="pChip">检查中…</span>
+    <span id="pMask"></span>
+  </div>
+  <div class="row">
+    <div>
+      <label>接口地址 <b>base_url</b></label>
+      <input id="p_base_url" class="mono" placeholder="https://api.deepseek.com/v1">
+    </div>
+    <div>
+      <label>模型名 <b>model</b></label>
+      <input id="p_model" class="mono" placeholder="deepseek-chat">
+    </div>
+    <div>
+      <label>个人密钥 <b>api_key</b>（留空 = 保持现有值）</label>
+      <input id="p_api_key" type="password" class="mono" autocomplete="new-password" placeholder="未设置，粘贴后保存">
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" id="pTestBtn">测试个人通道</button>
+    <button type="button" id="pSaveBtn">保存个人密钥</button>
+    <span class="hint" id="pTestHint"></span>
+  </div>
+  <div class="msg" id="pMsg"></div>
+</section>
+
 <form id="form" autocomplete="off">
   <section class="card">
     <h2>AI 解读（OpenAI 兼容接口）</h2>
@@ -295,14 +324,14 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 </form>
 
-<div class="safe">
+<div class="safe" id="adminDoc">
   <b>安全须知</b>：密钥只写入本机 <code>backend/data/.secrets/*.json</code>（已被 .gitignore 排除），
-  本页面与所有接口<b>永不回显明文</b>，只显示掩码；配置接口只接受 <code>127.0.0.1</code> 本机请求，
-  且只提供 POST 端点。<b>不要把密钥贴进聊天、截图或提交记录</b>；一旦泄露请立即到服务商后台轮换。
+  本页面与所有接口<b>永不回显明文</b>，只显示掩码；全局配置仅超级管理员可操作，
+  个人密钥按账号隔离，且只提供 POST 端点。<b>不要把密钥贴进聊天、截图或提交记录</b>；一旦泄露请立即到服务商后台轮换。
   服务默认只监听 127.0.0.1，请勿把 <code>HOST</code> 改成 <code>0.0.0.0</code> 直接暴露公网。
 </div>
 
-<footer>
+<footer id="adminFoot">
   配置页是静态文件，走已有 <code>/static</code> 挂载；配置接口为
   <code>POST /api/config/state</code> · <code>POST /api/config/save</code> ·
   <code>POST /api/config/test</code>，另有一个只读的 <code>GET /api/ui/theme</code> 给主页面同步风格，
@@ -316,6 +345,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 </footer>
 </div>
 
+<script src="/static/auth.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -341,9 +371,10 @@ const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : ''
 document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
 
 async function post(path, body) {
+  const auth = (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
   const r = await fetch(API_BASE + path, {
     method:'POST', cache:'no-store',
-    headers:{'Content-Type':'application/json'},
+    headers:Object.assign({'Content-Type':'application/json'}, auth),
     body: JSON.stringify(body || {})
   });
   let j = null;
@@ -636,7 +667,74 @@ async function runTest(target) {
   }
 }
 
-loadState();
+// ---------- 个人 LLM 密钥（按 owner 隔离，普通用户也能维护自己的） ----------
+function paintPersonal(d) {
+  $('pChip').textContent = d.configured ? '已配置' : '未配置（沿用系统默认）';
+  $('pChip').className = 'chip' + (d.configured ? '' : ' no');
+  $('pMask').textContent = d.masked || '';
+  $('p_base_url').value = d.base_url || '';
+  $('p_model').value = d.model || '';
+  $('p_api_key').value = '';
+  $('p_api_key').placeholder = d.masked ? ('已保存：' + d.masked + '（修改请重新输入）') : '未设置，粘贴后保存';
+}
+async function loadPersonal() {
+  try {
+    paintPersonal(await post('/api/llm-personal/state') || {});
+  } catch (e) {
+    $('pChip').textContent = '不可用';
+    $('pChip').className = 'chip no';
+    $('pTestHint').textContent = e.message;
+  }
+}
+async function savePersonal() {
+  const btn = $('pSaveBtn'); btn.disabled = true;
+  try {
+    const d = await post('/api/llm-personal/save', {llm: {
+      base_url: $('p_base_url').value.trim(),
+      model: $('p_model').value.trim(),
+      api_key: $('p_api_key').value.trim()
+    }});
+    paintPersonal(d || {});
+    $('pMsg').textContent = '个人密钥已保存';
+    $('pMsg').className = 'msg ok';
+  } catch (e) {
+    $('pMsg').textContent = e.message;
+    $('pMsg').className = 'msg err';
+  } finally { btn.disabled = false; }
+}
+async function testPersonal() {
+  const hint = $('pTestHint'); hint.textContent = '测试中…';
+  try {
+    const x = await post('/api/llm-personal/test', {llm: {
+      base_url: $('p_base_url').value.trim(),
+      model: $('p_model').value.trim(),
+      api_key: $('p_api_key').value.trim()
+    }});
+    hint.textContent = x && x.ok
+      ? ('✓ 连通' + (x.model ? ' · ' + x.model : '') + (x.reply ? ' · 回复「' + x.reply + '」' : ''))
+      : ('✗ 未通过：' + ((x && x.reason) || '未知原因'));
+    hint.style.color = x && x.ok ? 'var(--ok)' : 'var(--warn)';
+  } catch (e) {
+    hint.textContent = '✗ 测试请求失败：' + e.message;
+    hint.style.color = 'var(--err)';
+  }
+}
+$('pSaveBtn').addEventListener('click', savePersonal);
+$('pTestBtn').addEventListener('click', testPersonal);
+
+async function initRole() {
+  let admin = false;
+  try {
+    if (window.AStockAuth && AStockAuth.loadMe) await AStockAuth.loadMe();
+    admin = !!(window.AStockAuth && AStockAuth.isAdmin());
+  } catch (e) { admin = false; }
+  $('form').hidden = !admin;
+  $('adminDoc').hidden = !admin;
+  $('adminFoot').hidden = !admin;
+  if (admin) loadState();
+  await loadPersonal();
+}
+initRole();
 </script>
 
 /* MOBILE-TABLE-SCRIPT-START 移动端表格卡片化（复用自主页面脚本） */

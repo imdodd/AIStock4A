@@ -277,10 +277,9 @@ def v_default(key: str) -> str:
         else str(cfg.get("search_provider") or "none")
 
 
-def _check_local(request: Request) -> None:
-    host = (request.client.host if request.client else "") or ""
-    if host not in _LOCAL_HOSTS:
-        raise HTTPException(403, "配置接口只允许本机访问（127.0.0.1 / localhost）")
+def _check_admin(request: Request) -> None:
+    from admin_guard import require_admin
+    require_admin(request, "全局配置仅超级管理员可操作")
 
 
 def _extra_hosts(env_key: str) -> set[str]:
@@ -343,7 +342,7 @@ def _clean_value(field: str, value: Any) -> Any:
 @router.post("/state")
 def state(request: Request):
     """读取脱敏配置状态（掩码 + 档位），供配置页初始化。不返回任何密钥明文。"""
-    _check_local(request)
+    _check_admin(request)
     return _ok(_state())
 
 
@@ -361,7 +360,7 @@ def save(request: Request, payload: dict = Body(...)):
     ``api_key`` 留空表示**保持原值**（页面只显示掩码，不回传明文）；要删除必须
     走 ``clear``。返回只含键名与掩码。
     """
-    _check_local(request)
+    _check_admin(request)
     if not isinstance(payload, dict):
         raise HTTPException(400, "请求体必须是对象")
 
@@ -482,7 +481,7 @@ def save(request: Request, payload: dict = Body(...)):
 @router.post("/test")
 def test(request: Request, payload: dict | None = Body(default=None)):
     """连通性测试：真调一次 LLM 或检索（不落盘、不回显密钥、短超时）。"""
-    _check_local(request)
+    _check_admin(request)
     target = str((payload or {}).get("target") or "llm").strip().lower()
     if target == "llm":
         try:

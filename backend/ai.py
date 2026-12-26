@@ -70,7 +70,14 @@ SYSTEM_CHAT = SYSTEM + """
 
 
 def config() -> dict | None:
-    """OpenAI 兼容配置：data/.secrets/llm.json 或环境变量"""
+    """OpenAI 兼容配置：当前用户的个人密钥优先，其次 data/.secrets/llm.json 或环境变量"""
+    try:
+        from llm_personal import effective
+        mine = effective()
+        if mine:
+            return mine
+    except Exception:
+        pass
     try:
         d = json.load(open(SECRET, encoding="utf-8"))
         if d.get("api_key") and d.get("base_url") and d.get("model"):

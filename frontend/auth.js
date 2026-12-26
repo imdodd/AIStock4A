@@ -38,8 +38,9 @@
       saved_at: Date.now()
     };
     save();
+    loadMe(true);
   }
-  function clear() { _data = null; save(); }
+  function clear() { _data = null; save(); loadMe(true); }
   function authHeaders() { return token() ? { 'Authorization': 'Bearer ' + token() } : {}; }
   function user() { return _data && _data.user ? _data.user : null; }
   function notifyChanged() {
@@ -51,6 +52,44 @@
                           write_guard: false, allow_register: false };
   var MODE = null;                 // null = 尚未拉取，先按保守的多用户等接口返回
   var _modePromise = null;
+  var _me = null;
+  var _admin = false;
+  var _mePromise = null;
+  // 以服务端 /api/auth/me 的 role 为准，不信 localStorage 里的 user.role。
+  // 单机模式（无多用户概念）视为管理员，操作者即本机所有者。
+  function loadMe(force) {
+    if (force) _mePromise = null;
+    if (_mePromise) return _mePromise;
+    // 仅在真正重新查询身份时派发，避免页面监听回调再次 loadMe 形成循环。
+    try { window.dispatchEvent(new CustomEvent('astock-role-changed')); } catch (e) {}
+    _mePromise = loadMode().then(function () {
+      if (isSingle() || !mode()) {
+        _me = null;
+        _admin = true;
+        return true;
+      }
+      if (!token()) {
+        _me = null;
+        _admin = false;
+        return false;
+      }
+      return api('/api/auth/me', 'GET').then(function (d) {
+        _me = d || null;
+        _admin = !!(d && d.role === 'admin');
+        return _admin;
+      }).catch(function () {
+        _me = null;
+        _admin = false;
+        return false;
+      });
+    }).then(function (ok) {
+      try { window.dispatchEvent(new CustomEvent('astock-role-changed')); } catch (e) {}
+      return ok;
+    });
+    return _mePromise;
+  }
+  function isAdmin() { return _admin; }
+  function me() { return _me; }
   function applyModeUI() {
     if (_modal) {
       var regTab = _modal.querySelector('.auth-tabs button[data-m="register"]');
@@ -59,6 +98,7 @@
       if (tabs) tabs.hidden = !(MODE && MODE.allow_register);
       if (_mode === 'register' && !(MODE && MODE.allow_register)) switchMode('login');
     }
+    loadMe(true);
     try { window.dispatchEvent(new CustomEvent('astock-mode-changed')); } catch (e) {}
   }
   function loadMode() {
@@ -286,6 +326,7 @@
   window.AStockAuth = {
     token: token, setTokens: setTokens, clear: clear, isLogin: isLogin,
     mode: mode, isSingle: isSingle, loadMode: loadMode,
+    isAdmin: isAdmin, me: me, loadMe: loadMe,
     user: user, authHeaders: authHeaders, api: api, refresh: refresh,
     requireLogin: requireLogin, show: show, close: close
   };
