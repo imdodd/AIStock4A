@@ -307,10 +307,14 @@ def focus_limit_set(request: Request, body: FocusLimitIn):
 
 
 # ---------------------------------------------------------------- 多股比对
+DEFAULT_SIM_WINDOW = 60        # 相似曲线默认最近 60 个交易日
+DEFAULT_SIM_THRESHOLD = 75.0   # 成员与代表股的最低融合分
+
+
 @app.get("/api/compare")
 def compare_api(request: Request, response: Response, codes: str = "",
                 mode: str = "absolute", ranges: str = "", fq: str = "qfq",
-                period: str = "day", vol: str = "ma20",
+                period: str = "day", vol: str = "ma20", window: str = "60",
                 from_date: str | None = Query(None, alias="from"),
                 to_date: str | None = Query(None, alias="to")):
     """多股比对（只读）：统一时间轴或相对交易日对齐，归一化走势 + 量能 + 相似对。
@@ -319,7 +323,7 @@ def compare_api(request: Request, response: Response, codes: str = "",
     比对结果不落盘，避免缓存住旧行情。算法在 engines/compare.py（纯函数、零依赖）。
     """
     from concurrent.futures import ThreadPoolExecutor
-    from engines.compare import CompareParamError, compare, validate_params
+    from engines.compare import CompareParamError, compare, validate_params, DEFAULT_WINDOW
 
     response.headers["Cache-Control"] = "no-store"
     try:
@@ -330,10 +334,10 @@ def compare_api(request: Request, response: Response, codes: str = "",
         if not isinstance(rng, dict):
             raise ValueError("ranges 必须是按股票代码索引的对象")
         parsed = validate_params(codes, mode, vol, fq, period, rng,
-                                 from_date, to_date)
+                                 from_date, to_date, window or DEFAULT_WINDOW)
     except (ValueError, CompareParamError) as e:
         raise HTTPException(400, str(e)) from e
-    codes_l, mode, vol, fq, period, rng, frm, to = parsed
+    codes_l, mode, vol, fq, period, rng, frm, to, window = parsed
 
     def one(code):
         try:
@@ -352,7 +356,7 @@ def compare_api(request: Request, response: Response, codes: str = "",
         raise HTTPException(404, "所选股票暂无可用K线数据，无法比对")
     try:
         result = compare(charts, codes_l, mode, rng, vol, frm, to,
-                         fq=fq, period=period, warnings=warnings)
+                         fq=fq, period=period, window=window, warnings=warnings)
     except CompareParamError as e:
         raise HTTPException(400, str(e)) from e
     return {"code": 0, "data": result, "meta": _meta()}
@@ -387,6 +391,61 @@ def compare_plans_delete(pid: str, request: Request):
         return {"code": 0, "data": compare_plans.delete_plan(pid, request), "meta": _meta()}
     except PermissionError as e:
         raise HTTPException(401, str(e)) from e
+
+
+# ---------------------------------------------------------------- 相似曲线
+@app.get("/api/compare/similar")
+def compare_similar_get(response: Response, date: str | None = None,
+                        threshold: str | None = None):
+    """只读按日落盘的相似曲线分组结果；threshold 可在已算好的候选对上即时重分组。
+
+    window 由扫描时确定，改窗口要重新扫描（POST /api/compare/similar/scan）。
+    """
+    import similar_curves
+    from engines.compare import CompareParamError
+    from engines.similar import _group, validate_similar_params
+    response.headers["Cache-Control"] = "no-store"
+    cur = similar_curves.load(date)
+    out = {"dates": similar_curves.dates(), "current": cur,
+           "status": "ok" if cur else "no_data"}
+    th = None
+    if threshold is not None:
+        try:
+            _, th, *_ = validate_similar_params(DEFAULT_SIM_WINDOW, threshold)
+        except (ValueError, CompareParamError) as e:
+            raise HTTPException(400, str(e)) from e
+    if cur and th is not None:
+        if cur.get("curves") and cur.get("pairs") is not None:
+            groups = _group(cur["curves"], cur["pairs"], th,
+                            cur.get("min_group") or 2, cur.get("max_group") or 8,
+                            cur.get("max_groups") or 12)
+            stats = dict(cur.get("stats") or {})
+            stats["groups"] = len(groups)
+            cur = {**cur, "groups": groups, "threshold": th, "stats": stats}
+            out["current"] = cur
+    return {"code": 0, "data": out, "meta": _meta()}
+
+
+@app.post("/api/compare/similar/scan")
+def compare_similar_scan(body: dict = Body(default={})):
+    """遍历当天异动池重算相似曲线分组并落盘；只读写相似曲线目录，不碰共享快照。"""
+    import similar_curves
+    from engines.compare import CompareParamError
+    try:
+        d = similar_curves.scan(
+            date=body.get("date"), window=body.get("window", DEFAULT_SIM_WINDOW),
+            threshold=body.get("threshold", DEFAULT_SIM_THRESHOLD),
+            min_group=body.get("min_group"), max_group=body.get("max_group"),
+            max_groups=body.get("max_groups"),
+            fill_limit=body.get("fill_limit", 60))
+    except (CompareParamError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"相似曲线分组失败：{type(e).__name__}: {e}") from e
+    return {"code": 0, "data": {"dates": similar_curves.dates(), "current": d,
+                                "status": "ok"}, "meta": _meta()}
 
 
 def _watchlist_view() -> list[dict]:

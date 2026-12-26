@@ -314,6 +314,15 @@ def main(argv=None) -> int:
         run([sys.executable, "-m", "jobs.verify_close", "--fix"], fh,
             "⑪ 末根收盘价复核")
 
+    # ⑫ 相似曲线分组：在 ⑪ 复核完图表缓存之后跑，遍历当天异动池、把走势相近的
+    #     股票按代表股星形分组成 data/similar_curves/<date>.json，供异动页第三视角读。
+    #     优先读缓存、缺失的限量补抓，失败只记日志，不影响 EOD 退出码。
+    if skip_fetch:
+        log("○ 跳过相似曲线分组（--skip-fetch 离线模式）", fh)
+    else:
+        run([sys.executable, "-m", "jobs.build_similar_curves"], fh,
+            "⑫ 相似曲线分组（当天异动池）")
+
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()
     return 0 if fetch_ok else 1

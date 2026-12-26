@@ -10,8 +10,9 @@ from __future__ import annotations
 from datetime import datetime
 
 import owner_kv
-from engines.compare import (MAX_CODES, VALID_FQ, VALID_MODES,
-                             VALID_PERIODS, VALID_VOLS)
+from engines.compare import (DEFAULT_WINDOW, MAX_CODES, VALID_FQ, VALID_MODES,
+                             VALID_PERIODS, VALID_VIEWS, VALID_VOL_STYLES,
+                             VALID_VOLS, WINDOW_CHOICES)
 
 NS = "compare_plans"
 MAX_PLANS = 20
@@ -65,6 +66,21 @@ def _clean(payload: dict) -> dict:
         raise ValueError("fq 仅支持 qfq / bfq / hfq")
     if period not in VALID_PERIODS:
         raise ValueError("period 仅支持 day / week / month / year")
+    try:
+        window = int(payload.get("window") or DEFAULT_WINDOW)
+    except (TypeError, ValueError) as e:
+        raise ValueError("window 必须是交易日数量") from e
+    if window not in WINDOW_CHOICES:
+        raise ValueError("window 仅支持 60 / 120 / 250 个交易日")
+    view = payload.get("view") or "line"
+    if view not in VALID_VIEWS:
+        raise ValueError("view 仅支持 line / candle")
+    vol_style = payload.get("vol_style") or "bar"
+    if vol_style not in VALID_VOL_STYLES:
+        raise ValueError("vol_style 仅支持 bar / line")
+    focus = str(payload.get("focus") or "").strip().lower() or None
+    if focus and focus not in codes:
+        focus = None
     ranges = payload.get("ranges") or {}
     if not isinstance(ranges, dict):
         raise ValueError("ranges 必须是按股票代码索引的对象")
@@ -78,6 +94,7 @@ def _clean(payload: dict) -> dict:
                            "to": t if isinstance(t, str) else None}
     return {"name": name, "codes": codes, "mode": mode, "vol": vol,
             "fq": fq, "period": period, "ranges": clean_ranges,
+            "window": window, "view": view, "vol_style": vol_style, "focus": focus,
             "from": payload.get("from") if isinstance(payload.get("from"), str) else None,
             "to": payload.get("to") if isinstance(payload.get("to"), str) else None}
 

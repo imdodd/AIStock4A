@@ -8,9 +8,15 @@
        relative  T0 = 各自区间首日，按「第 N 个交易日」对齐，用于找跨时期相似形态
   3. 走势用归一化收盘（区间首日=100），量能默认量能倍数 volume/MA20(volume)，
      可切换换手率（%）。所有股票强制同一 fq/period，禁止逐股不同口径。
-  4. 相似度不是单一 DTW，而是形状 / 同向 / 量能 / 领先滞后四项融合，分项全返回，
+     另输出同源归一化 OHLC，供蜡烛图使用（ECharts 约定 [开,收,低,高]，空位 '-'）。
+  4. 默认只比最近 60 个交易日；window 白名单 60/120/250。显式日期区间或逐股区间
+     自带长度，此时窗口不生效，仍受 250 根缓存同源上限约束。
+  5. 相似度不是单一 DTW，而是形状 / 同向 / 量能 / 领先滞后四项融合，分项全返回，
      避免黑箱：DTW 允许时间扭曲，但用 Sakoe-Chiba 约束带 + 非对角步惩罚，
-     防止「慢慢涨」和「急拉后横盘」被配成高相似。
+     防止「慢慢涨」和「急拉后横盘」被配成高相似。pair_similarity 是唯一的打分入口，
+     相似曲线全池扫描与人工比对共用同一口径。
+  6. 每只股票另输出 ohlc_raw（真实价格 OHLC，非归一化），供同轴独立 K 线使用；
+     归一化数值只用于相似度计算与分组缩略图，不作为主视图。
 
 无 numpy/scipy（requirements 只有 fastapi/uvicorn/pydantic）：全部为纯 Python。
 复杂度：8 只 = 28 对 × 250 点 × 约束带约 21 格 ≈ 15 万次运算，毫秒级。
@@ -22,10 +28,14 @@ import math
 MAX_CODES = 8
 MIN_CODES = 2
 MAX_POINTS = 250          # 与 chart_payload(keep=250) 一致，保证同源同口径
+DEFAULT_WINDOW = 60       # 默认只比最近 60 个交易日（用户 2026-12-26 确认）
+WINDOW_CHOICES = (60, 120, 250)
 MIN_VALID = 30            # 有效点少于此数不硬算相似度
 MAX_LAG = 10
 W_SHAPE, W_TREND, W_VOL, W_LAG = 0.45, 0.25, 0.20, 0.10
 VALID_MODES = ("absolute", "relative")
+VALID_VIEWS = ("line", "candle")
+VALID_VOL_STYLES = ("bar", "line")
 VALID_VOLS = ("ma20", "turnover")
 VALID_FQ = ("qfq", "bfq", "hfq")
 VALID_PERIODS = ("day", "week", "month", "year")
@@ -36,8 +46,9 @@ class CompareParamError(ValueError):
 
 
 def validate_params(codes, mode="absolute", vol="ma20", fq="qfq",
-                    period="day", ranges=None, from_date=None, to_date=None):
-    """校验并归一化参数；返回 (codes, mode, vol, fq, period, ranges, from_date, to_date)。"""
+                    period="day", ranges=None, from_date=None, to_date=None,
+                    window=DEFAULT_WINDOW):
+    """校验并归一化参数；返回 (codes, mode, vol, fq, period, ranges, from, to, window)。"""
     if isinstance(codes, str):
         codes = [x.strip() for x in codes.split(",") if x.strip()]
     if not isinstance(codes, (list, tuple)):
@@ -63,6 +74,12 @@ def validate_params(codes, mode="absolute", vol="ma20", fq="qfq",
         raise CompareParamError("fq 仅支持 qfq / bfq / hfq")
     if period not in VALID_PERIODS:
         raise CompareParamError("period 仅支持 day / week / month / year")
+    try:
+        window = int(window)
+    except (TypeError, ValueError) as e:
+        raise CompareParamError("window 必须是交易日数量") from e
+    if window not in WINDOW_CHOICES:
+        raise CompareParamError("window 仅支持 60 / 120 / 250 个交易日")
     ranges = ranges or {}
     if not isinstance(ranges, dict):
         raise CompareParamError("ranges 必须是按股票代码索引的对象")
@@ -91,7 +108,19 @@ def validate_params(codes, mode="absolute", vol="ma20", fq="qfq",
             raise CompareParamError(f"{label} 日期格式应为 YYYY-MM-DD")
     if from_date and to_date and from_date > to_date:
         raise CompareParamError("起始日期不能晚于结束日期")
-    return uniq, mode, vol, fq, period, norm, from_date, to_date
+    return uniq, mode, vol, fq, period, norm, from_date, to_date, window
+
+
+def has_custom_range(ranges) -> bool:
+    """逐股区间里是否真有日期，空 {from:null,to:null} 不算自定义（仍按默认窗口）。"""
+    return any((v.get("from") or v.get("to"))
+               for v in (ranges or {}).values() if isinstance(v, dict))
+
+
+def effective_window(mode, ranges, from_date, to_date, window=DEFAULT_WINDOW):
+    """返回 (生效的截断长度, 窗口是否被应用)。自定义区间自带长度，不再按窗口截断。"""
+    custom = bool(from_date or to_date or (mode == "relative" and has_custom_range(ranges)))
+    return (MAX_POINTS if custom else min(window, MAX_POINTS)), (not custom)
 
 
 # ---------------------------------------------------------------- 序列构造
@@ -114,12 +143,19 @@ def series_from_chart(payload: dict) -> dict:
     """
     d = payload or {}
     dates = list(d.get("dates") or [])
+    bars = d.get("bars") or []
     closes = _floats([b[1] if isinstance(b, (list, tuple)) and len(b) > 1 else None
-                      for b in (d.get("bars") or [])])
+                      for b in bars])
+    opens = _floats([b[0] if isinstance(b, (list, tuple)) and len(b) > 0 else None
+                     for b in bars])
+    lows = _floats([b[2] if isinstance(b, (list, tuple)) and len(b) > 2 else None
+                    for b in bars])
+    highs = _floats([b[3] if isinstance(b, (list, tuple)) and len(b) > 3 else None
+                     for b in bars])
     volumes = _floats(d.get("volumes"))
     turnover = _floats(d.get("turnover"))
     n = len(dates)
-    for arr in (closes, volumes, turnover):
+    for arr in (closes, opens, lows, highs, volumes, turnover):
         arr.extend([None] * (n - len(arr)))
     ratio = []
     for i in range(n):
@@ -136,20 +172,21 @@ def series_from_chart(payload: dict) -> dict:
         "name": d.get("name") or d.get("code") or "",
         "dates": dates,
         "close": closes[:n],
+        "open": opens[:n], "low": lows[:n], "high": highs[:n],
         "volume": volumes[:n],
         "turnover": turnover[:n],
         "vol_ratio": ratio,
     }
 
 
-def _clip(s: dict, from_d=None, to_d=None) -> dict:
+def _clip(s: dict, from_d=None, to_d=None, limit=MAX_POINTS) -> dict:
     n = len(s["dates"])
     keep = [i for i in range(n)
             if (not from_d or s["dates"][i] >= from_d)
-            and (not to_d or s["dates"][i] <= to_d)][-MAX_POINTS:]
+            and (not to_d or s["dates"][i] <= to_d)][-limit:]
     out = {k: s[k] for k in ("code", "name")}
     out["dates"] = [s["dates"][i] for i in keep]
-    for k in ("close", "volume", "turnover", "vol_ratio"):
+    for k in ("close", "open", "low", "high", "volume", "turnover", "vol_ratio"):
         out[k] = [s[k][i] for i in keep]
     return out
 
@@ -162,20 +199,50 @@ def _normalized(values):
     return [round(v / base * 100, 4) if v is not None else None for v in values]
 
 
+def _ohlc(s: dict) -> list:
+    """归一化 OHLC，ECharts candlestick 约定 [开,收,低,高]；无数据用 '-'（不画）。"""
+    base = next((v for v in s["close"] if v is not None and v > 0), None)
+    out = []
+    for o, c, l, h in zip(s["open"], s["close"], s["low"], s["high"]):
+        if not base or c is None:
+            out.append("-")
+            continue
+        o = c if o is None else o
+        l = c if l is None else l
+        h = c if h is None else h
+        out.append([round(v / base * 100, 4) for v in (o, c, l, h)])
+    return out
+
+
+def _ohlc_raw(s: dict) -> list:
+    """真实价格 OHLC（不复归一），ECharts candlestick [开,收,低,高]；无数据 '-'。"""
+    out = []
+    for o, c, l, h in zip(s["open"], s["close"], s["low"], s["high"]):
+        if c is None:
+            out.append("-")
+            continue
+        o = c if o is None else o
+        l = c if l is None else l
+        h = c if h is None else h
+        out.append([round(v, 4) for v in (o, c, l, h)])
+    return out
+
+
 def _out_series(s: dict, axis_len: int) -> dict:
     """把已对齐的序列补成固定长度，统一输出字段。"""
-    def fit(arr):
+    def fit(arr, blank=None):
         arr = list(arr or [])[:axis_len]
-        arr.extend([None] * (axis_len - len(arr)))
+        arr.extend([blank] * (axis_len - len(arr)))
         return arr
     close_idx = fit(s["close_idx"])
-    vol = fit(s["vol"])
     return {
         "code": s["code"], "name": s["name"],
         "dates": fit(s["dates"]),
         "close_idx": close_idx,
+        "ohlc": fit(s["ohlc"], "-"),
+        "ohlc_raw": fit(s["ohlc_raw"], "-"),
         "volume": fit(s["volume"]),
-        "vol": vol,
+        "vol": fit(s["vol"]),
         "turnover": fit(s["turnover"]),
         "missing": sum(1 for v in close_idx if v is None),
         "valid": sum(1 for v in close_idx if v is not None),
@@ -183,9 +250,10 @@ def _out_series(s: dict, axis_len: int) -> dict:
 
 
 def align(charts: dict, codes: list[str], mode="absolute", ranges=None,
-          vol="ma20", from_date=None, to_date=None) -> dict:
-    """对齐为统一坐标系。不做插值：没有数据就是 None。"""
+          vol="ma20", from_date=None, to_date=None, window=DEFAULT_WINDOW) -> dict:
+    """对齐为统一坐标系。不做插值：没有数据就是 None / OHLC 用 '-' 空位。"""
     ranges = ranges or {}
+    limit, applied = effective_window(mode, ranges, from_date, to_date, window)
     clipped = []
     for code in codes:
         p = charts.get(code)
@@ -194,10 +262,12 @@ def align(charts: dict, codes: list[str], mode="absolute", ranges=None,
         s = series_from_chart(p)
         if mode == "relative":
             r = ranges.get(code) or {}
-            s = _clip(s, r.get("from"), r.get("to"))
+            s = _clip(s, r.get("from"), r.get("to"), limit)
         else:
-            s = _clip(s, from_date, to_date)
+            s = _clip(s, from_date, to_date, limit)
         s["close_idx"] = _normalized(s["close"])
+        s["ohlc"] = _ohlc(s)
+        s["ohlc_raw"] = _ohlc_raw(s)
         s["vol"] = s["turnover"] if vol == "turnover" else s["vol_ratio"]
         clipped.append(s)
 
@@ -206,13 +276,13 @@ def align(charts: dict, codes: list[str], mode="absolute", ranges=None,
         axis = [f"T{i}" for i in range(axis_len)]
         series = [_out_series(s, axis_len) for s in clipped]
     else:
-        axis = sorted({d for s in clipped for d in s["dates"]})[-MAX_POINTS:]
+        axis = sorted({d for s in clipped for d in s["dates"]})[-limit:]
         pos = {d: i for i, d in enumerate(axis)}
         series = []
         for s in clipped:
             o = {k: s[k] for k in ("code", "name")}
-            for k in ("dates", "close_idx", "volume", "vol", "turnover"):
-                arr = [None] * len(axis)
+            for k in ("dates", "close_idx", "ohlc", "ohlc_raw", "volume", "vol", "turnover"):
+                arr = ["-" if k in ("ohlc", "ohlc_raw") else None] * len(axis)
                 for i, d in enumerate(s["dates"]):
                     j = pos.get(d)
                     if j is not None:
@@ -220,7 +290,8 @@ def align(charts: dict, codes: list[str], mode="absolute", ranges=None,
                 o[k] = arr
             o["dates"] = list(axis)
             series.append(_out_series(o, len(axis)))
-    return {"mode": mode, "axis": axis, "series": series}
+    return {"mode": mode, "axis": axis, "series": series,
+            "window": window, "window_applied": applied, "points": limit}
 
 
 # ---------------------------------------------------------------- 相似度
@@ -333,43 +404,48 @@ def _shape_similarity(a, b):
     return 1.0 / (1.0 + dist), warp
 
 
+def pair_similarity(a_close, b_close, va=None, vb=None, vol="ma20",
+                    a_code="", b_code="", valid=0) -> dict:
+    """一对序列的融合打分，人工比对与相似曲线扫描共用唯一口径。
+
+    分项全部返回：形状 DTW / 同向 Pearson / 量能 Pearson / 领先滞后一致性。
+    样本不足返回 score=None 与 reason，不硬凑分数。
+    """
+    shape, warp = _shape_similarity(a_close, b_close)
+    trend = pearson(a_close, b_close)
+    va, vb = list(va or []), list(vb or [])
+    if vol == "ma20":
+        va = [math.log1p(v) if v is not None and v > 0 else None for v in va]
+        vb = [math.log1p(v) if v is not None and v > 0 else None for v in vb]
+    vol_r = pearson(va, vb)
+    lag, lag_r = best_lag(a_close, b_close)
+    common = {
+        "a": a_code, "b": b_code, "pearson": round(trend, 4),
+        "vol_pearson": round(vol_r, 4), "lag": lag,
+        "lag_corr": round(lag_r, 4), "warp": round(warp, 4), "valid": valid,
+    }
+    if shape is None:
+        return {**common, "score": None, "reason": "样本不足", "shape": None}
+    lag_fit = max(0.0, 1.0 - abs(lag) / MAX_LAG)
+    score = 100.0 * (W_SHAPE * shape
+                     + W_TREND * max(0.0, trend)
+                     + W_VOL * max(0.0, vol_r)
+                     + W_LAG * lag_fit)
+    return {**common, "score": round(score, 1), "reason": "",
+            "shape": round(shape, 4)}
+
+
 def similarity_matrix(aligned: dict, vol="ma20") -> list[dict]:
-    """两两相似对，按融合分降序。分项全部返回，便于界面解释而不是黑箱。"""
+    """两两相似对，按融合分降序。"""
     ss = aligned["series"]
     out = []
     for i in range(len(ss)):
         for j in range(i + 1, len(ss)):
             a, b = ss[i], ss[j]
-            shape, warp = _shape_similarity(a["close_idx"], b["close_idx"])
-            trend = pearson(a["close_idx"], b["close_idx"])
-            va = a["vol"]
-            vb = b["vol"]
-            if vol == "ma20":
-                va = [math.log1p(v) if v is not None and v > 0 else None for v in va]
-                vb = [math.log1p(v) if v is not None and v > 0 else None for v in vb]
-            vol_r = pearson(va, vb)
-            lag, lag_r = best_lag(a["close_idx"], b["close_idx"])
-            if shape is None:
-                out.append({
-                    "a": a["code"], "b": b["code"], "score": None,
-                    "reason": "样本不足", "shape": None, "pearson": round(trend, 4),
-                    "vol_pearson": round(vol_r, 4), "lag": lag,
-                    "lag_corr": round(lag_r, 4), "warp": round(warp, 4),
-                    "valid": min(a["valid"], b["valid"]),
-                })
-                continue
-            lag_fit = max(0.0, 1.0 - abs(lag) / MAX_LAG)
-            score = 100.0 * (W_SHAPE * shape
-                             + W_TREND * max(0.0, trend)
-                             + W_VOL * max(0.0, vol_r)
-                             + W_LAG * lag_fit)
-            out.append({
-                "a": a["code"], "b": b["code"], "score": round(score, 1),
-                "reason": "", "shape": round(shape, 4),
-                "pearson": round(trend, 4), "vol_pearson": round(vol_r, 4),
-                "lag": lag, "lag_corr": round(lag_r, 4), "warp": round(warp, 4),
-                "valid": min(a["valid"], b["valid"]),
-            })
+            out.append(pair_similarity(
+                a["close_idx"], b["close_idx"], a["vol"], b["vol"], vol=vol,
+                a_code=a["code"], b_code=b["code"],
+                valid=min(a["valid"], b["valid"])))
     out.sort(key=lambda x: (x["score"] is not None, x["score"] or 0), reverse=True)
     return out
 
@@ -377,28 +453,34 @@ def similarity_matrix(aligned: dict, vol="ma20") -> list[dict]:
 def compare(charts: dict, codes: list[str], mode="absolute", ranges=None,
             vol="ma20", from_date=None, to_date=None, **meta) -> dict:
     """纯函数主入口：上游取好 chart payload 后调用。"""
-    codes, mode, vol, fq, period, ranges, from_date, to_date = validate_params(
+    codes, mode, vol, fq, period, ranges, from_date, to_date, window = validate_params(
         codes, mode, vol, meta.get("fq", "qfq"), meta.get("period", "day"),
-        ranges, from_date, to_date)
-    aligned = align(charts, codes, mode, ranges, vol, from_date, to_date)
+        ranges, from_date, to_date, meta.get("window", DEFAULT_WINDOW))
+    aligned = align(charts, codes, mode, ranges, vol, from_date, to_date, window)
     return {
         "mode": mode, "axis": aligned["axis"], "series": aligned["series"],
         "similarity": similarity_matrix(aligned, vol),
         "meta": {
             "fq": fq, "period": period, "vol": vol, "mode": mode,
             "max_codes": MAX_CODES, "max_points": MAX_POINTS,
+            "default_window": DEFAULT_WINDOW,
+            "window_choices": list(WINDOW_CHOICES),
+            "window": aligned["window"], "window_applied": aligned["window_applied"],
+            "points": aligned["points"],
             "min_valid": MIN_VALID, "weights": {
                 "shape": W_SHAPE, "trend": W_TREND, "vol": W_VOL, "lag": W_LAG},
             "requested": codes,
             "resolved": [s["code"] for s in aligned["series"]],
             "missing_charts": [c for c in codes if not charts.get(c)],
             **{k: v for k, v in meta.items()
-               if k not in ("fq", "period", "mode", "vol")},
+               if k not in ("fq", "period", "mode", "vol", "window")},
         },
     }
 
 
 __all__ = ["compare", "align", "series_from_chart", "similarity_matrix",
-           "pearson", "dtw_distance", "best_lag", "validate_params",
-           "CompareParamError", "MAX_CODES", "MIN_CODES", "MAX_POINTS",
-           "MIN_VALID", "VALID_MODES", "VALID_VOLS", "VALID_FQ", "VALID_PERIODS"]
+           "pair_similarity", "pearson", "dtw_distance", "best_lag", "validate_params",
+           "effective_window", "has_custom_range", "CompareParamError",
+           "MAX_CODES", "MIN_CODES", "MAX_POINTS", "DEFAULT_WINDOW",
+           "WINDOW_CHOICES", "MIN_VALID", "VALID_MODES", "VALID_VOLS",
+           "VALID_FQ", "VALID_PERIODS", "VALID_VIEWS", "VALID_VOL_STYLES"]
