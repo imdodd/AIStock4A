@@ -231,7 +231,8 @@ html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);
   .m-chart{height:210px}
 }
 /* 多股比对：选择条、卡片复选框、竖排比对页 */
-.m-pick{display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;cursor:pointer}
+/* 与桌面同理：绝对定位的复选框必须被自己的小容器收住，否则长列表会撑破根滚动区 */
+.m-pick{position:relative;display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;cursor:pointer}
 .m-pick input{position:absolute;opacity:0;width:18px;height:18px;margin:0}
 .m-pick span{display:inline-block;width:15px;height:15px;border:1px solid var(--line);border-radius:4px;
   background:var(--panel2);position:relative}
