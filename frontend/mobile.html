@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -8,10 +8,27 @@
 <script src="/static/echarts.min.js"></script>
 <script src="/static/auth.js"></script>
 <script>
-  try {
-    var __t = localStorage.getItem('astock_theme');
-    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
-  } catch (e) {}
+  // 界面风格跟随登录账号：匿名固定浅色；登录用户用自己账号的缓存提前上色，避免闪屏。
+  (function () {
+    window.__astockThemeOwner = function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('astock_auth_v2') || 'null');
+        var u = d && d.access_token && d.user ? d.user : null;
+        return u && (u.owner || u.username) ? String(u.owner || u.username) : '';
+      } catch (e) { return ''; }
+    };
+    window.__astockSetTheme = function (t, persist) {
+      t = t === 'dark' ? 'dark' : 'light';
+      var o = window.__astockThemeOwner();
+      document.documentElement.dataset.theme = t;
+      if (persist !== false && o) {
+        try { localStorage.setItem('astock_theme@' + o, t); } catch (e) {}
+      }
+    };
+    var o = window.__astockThemeOwner(), t = 'light';
+    if (o) { try { t = localStorage.getItem('astock_theme@' + o) === 'dark' ? 'dark' : 'light'; } catch (e) {} }
+    window.__astockSetTheme(t, false);
+  })();
   // 宽屏 + 桌面浏览器打开移动版（如点过「手机预览」）时自动回切桌面版；
   // 明确 ?view=mobile 或 Cookie astock_view=mobile 时保持手机视图，不来回跳。
   (function(){
@@ -917,13 +934,33 @@ async function renderMore(){
 }
 function toggleTheme(){
   const cur = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = cur;
-  try { localStorage.setItem('astock_theme', cur); } catch(e) {}
-  if (window.AStockAuth) AStockAuth.api('/api/ui/theme', 'POST', {theme:cur}).catch(()=>{});
+  if (window.__astockSetTheme) window.__astockSetTheme(cur);
+  else document.documentElement.dataset.theme = cur;
+  if (window.AStockAuth) AStockAuth.api('/api/ui/theme', 'POST', {theme:cur}).catch(e => {
+    if (e && e.status === 401) {
+      if (window.__astockSetTheme) window.__astockSetTheme('light', false);
+      toast('登录后保存个人界面风格');
+    }
+  });
   toast('已切换为' + (cur === 'dark' ? '深色' : '浅色'));
   if ($('#p-detail').classList.contains('active')) renderDetailBody();
 }
 $('#mThemeBtn').onclick = toggleTheme;
+
+// 主题按账号校准：匿名浅色；登录、退出、切换账号都重新拉一次。
+async function syncMTheme(){
+  try {
+    const d = await api('/api/ui/theme');
+    const t = (d && d.theme) || 'light';
+    if (window.__astockSetTheme) window.__astockSetTheme(t);
+    if ($('#p-detail').classList.contains('active')) renderDetailBody();
+  } catch(e) {}
+}
+syncMTheme();
+let M_THEME_T = null;
+window.addEventListener('astock-auth-changed', () => {
+  clearTimeout(M_THEME_T); M_THEME_T = setTimeout(syncMTheme, 60);
+});
 
 async function openSimple(title, path, kind){
   pushPage('p-members');

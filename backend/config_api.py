@@ -190,7 +190,7 @@ def upsert_env(pairs: dict[str, str], path: str | None = None) -> dict:
     return {"path": path, "written": sorted(pairs)}
 
 
-def _state() -> dict:
+def _state(request=None) -> dict:
     llm = {**LLM_DEFAULTS, **_read_json(LLM_FILE)}
     search = {**SEARCH_DEFAULTS, **_read_json(SEARCH_FILE)}
     hithink = {**HITHINK_DEFAULTS, **_read_json(HITHINK_FILE)}
@@ -252,7 +252,7 @@ def _state() -> dict:
         },
         "switches": {k: (os.environ.get(k) or v_default(k))
                      for k in ENV_FIELDS},
-        "ui": _ui_state(),
+        "ui": _ui_state(request),
         "env_fields": {k: v["note"] for k, v in ENV_FIELDS.items()},
         "choices": {k: list(v["choices"]) for k, v in ENV_FIELDS.items()},
         "env_file": os.path.relpath(ENV_FILE, ROOT).replace(os.sep, "/"),
@@ -261,13 +261,14 @@ def _state() -> dict:
     }
 
 
-def _ui_state() -> dict:
-    """界面风格：深色 / 浅色。和密钥一起在同一页配置，但不存在 .secrets/。"""
+def _ui_state(request=None) -> dict:
+    """界面风格：当前操作者自己的深色 / 浅色，与密钥配置同页但不是全局配置。"""
     try:
         import ui_config
-        return ui_config.describe()
+        return ui_config.describe(request)
     except Exception:
-        return {"theme": "light", "choices": ["dark", "light"]}
+        return {"theme": "light", "choices": ["dark", "light"],
+                "default": "light", "anonymous": True, "scope": "anonymous"}
 
 
 def v_default(key: str) -> str:
@@ -343,7 +344,7 @@ def _clean_value(field: str, value: Any) -> Any:
 def state(request: Request):
     """读取脱敏配置状态（掩码 + 档位），供配置页初始化。不返回任何密钥明文。"""
     _check_admin(request)
-    return _ok(_state())
+    return _ok(_state(request))
 
 
 @router.post("/save")
@@ -450,8 +451,10 @@ def save(request: Request, payload: dict = Body(...)):
     if "theme" in ui_in:
         try:
             import ui_config
-            ui_config.set_theme(ui_in["theme"])
+            ui_config.set_theme(ui_in["theme"], request)
             changed.append("ui.theme")
+        except PermissionError as e:
+            raise HTTPException(401, str(e)) from e
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
@@ -474,7 +477,7 @@ def save(request: Request, payload: dict = Body(...)):
 
     return _ok({"changed": changed, "env_written": env_result.get("written", []),
                "snapshot": snap.get("file") if snap.get("ok") else None,
-               "state": _state(),
+               "state": _state(request),
                "hint": "已保存。密钥类改动即时生效；档位已同步当前进程，无需重启。"})
 
 

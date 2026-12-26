@@ -1,11 +1,31 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>个人信息与消息推送 · 股票跟踪分析平台</title>
 <script>
-  try { var __t = localStorage.getItem('astock_theme'); if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t; } catch (e) {}
+  // 界面风格跟随登录账号：匿名固定浅色；登录用户用自己账号的缓存提前上色，避免闪屏。
+  (function () {
+    window.__astockThemeOwner = function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('astock_auth_v2') || 'null');
+        var u = d && d.access_token && d.user ? d.user : null;
+        return u && (u.owner || u.username) ? String(u.owner || u.username) : '';
+      } catch (e) { return ''; }
+    };
+    window.__astockSetTheme = function (t, persist) {
+      t = t === 'dark' ? 'dark' : 'light';
+      var o = window.__astockThemeOwner();
+      document.documentElement.dataset.theme = t;
+      if (persist !== false && o) {
+        try { localStorage.setItem('astock_theme@' + o, t); } catch (e) {}
+      }
+    };
+    var o = window.__astockThemeOwner(), t = 'light';
+    if (o) { try { t = localStorage.getItem('astock_theme@' + o) === 'dark' ? 'dark' : 'light'; } catch (e) {} }
+    window.__astockSetTheme(t, false);
+  })();
 </script>
 <style>
 :root{
@@ -394,6 +414,18 @@ $('smtpTestBtn').onclick = async () => {
   finally { btn.disabled = false; btn.textContent = '发送测试邮件'; }
 };
 load();
+</script>
+<script>
+// 主题按账号校准：匿名浅色，登录后用当前账号保存的风格。
+(async function(){
+  try {
+    const h = (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+    const r = await fetch('/api/ui/theme', {cache:'no-store', headers:h});
+    const j = await r.json();
+    const t = j && j.data && j.data.theme;
+    if ((t === 'light' || t === 'dark') && window.__astockSetTheme) window.__astockSetTheme(t);
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>

@@ -5,11 +5,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>运行监控 · 股票跟踪分析平台</title>
 <script>
-  // 首屏先用本地缓存上色（与 index.html 共用 astock_theme 键），随后用服务端配置校准。
-  try {
-    var __t = localStorage.getItem('astock_theme');
-    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
-  } catch (e) {}
+  // 界面风格跟随登录账号：匿名固定浅色；登录用户用自己账号的缓存提前上色，避免闪屏。
+  (function () {
+    window.__astockThemeOwner = function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('astock_auth_v2') || 'null');
+        var u = d && d.access_token && d.user ? d.user : null;
+        return u && (u.owner || u.username) ? String(u.owner || u.username) : '';
+      } catch (e) { return ''; }
+    };
+    window.__astockSetTheme = function (t, persist) {
+      t = t === 'dark' ? 'dark' : 'light';
+      var o = window.__astockThemeOwner();
+      document.documentElement.dataset.theme = t;
+      if (persist !== false && o) {
+        try { localStorage.setItem('astock_theme@' + o, t); } catch (e) {}
+      }
+    };
+    var o = window.__astockThemeOwner(), t = 'light';
+    if (o) { try { t = localStorage.getItem('astock_theme@' + o) === 'dark' ? 'dark' : 'light'; } catch (e) {} }
+    window.__astockSetTheme(t, false);
+  })();
 </script>
 <style>
 :root{
@@ -118,6 +134,7 @@ a{color:var(--blue);text-decoration:none}
   /* MOBILE-ADAPT-END */
 
 </style>
+<script src="/static/auth.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -179,9 +196,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tick = 30;
 
-async function jget(url) {
+async function jget(url, headers) {
   try {
-    const r = await fetch(url, {cache:'no-store'});
+    const r = await fetch(url, {cache:'no-store', headers: headers || {}});
     if (!r.ok) return {__error: r.status};
     return await r.json();
   } catch (e) { return {__error: String(e)}; }
@@ -190,11 +207,11 @@ async function jget(url) {
 // 主题跟随主界面：首屏已按缓存上色，这里再用服务端配置校准（老后端无此接口则沿用缓存）。
 (async () => {
   try {
-    const j = await jget('/api/ui/theme');
+    const j = await jget('/api/ui/theme', (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {});
     const t = j && j.data && j.data.theme;
     if (t === 'light' || t === 'dark') {
-      document.documentElement.dataset.theme = t;
-      try { localStorage.setItem('astock_theme', t); } catch (_) {}
+      if (window.__astockSetTheme) window.__astockSetTheme(t);
+      else document.documentElement.dataset.theme = t;
     }
   } catch (_) {}
 })();

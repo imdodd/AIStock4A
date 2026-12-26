@@ -10,11 +10,27 @@
 <script src="/static/echarts.min.js"></script>
 <script src="/static/auth.js"></script>
 <script>
-  // 首屏先用本地缓存上色，避免刷新时闪一下错主题；随后由主脚本用服务端配置校准。
-  try {
-    var __t = localStorage.getItem('astock_theme');
-    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
-  } catch (e) {}
+  // 界面风格跟随登录账号：匿名固定浅色；登录用户用自己账号的缓存提前上色，避免闪屏。
+  (function () {
+    window.__astockThemeOwner = function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('astock_auth_v2') || 'null');
+        var u = d && d.access_token && d.user ? d.user : null;
+        return u && (u.owner || u.username) ? String(u.owner || u.username) : '';
+      } catch (e) { return ''; }
+    };
+    window.__astockSetTheme = function (t, persist) {
+      t = t === 'dark' ? 'dark' : 'light';
+      var o = window.__astockThemeOwner();
+      document.documentElement.dataset.theme = t;
+      if (persist !== false && o) {
+        try { localStorage.setItem('astock_theme@' + o, t); } catch (e) {}
+      }
+    };
+    var o = window.__astockThemeOwner(), t = 'light';
+    if (o) { try { t = localStorage.getItem('astock_theme@' + o) === 'dark' ? 'dark' : 'light'; } catch (e) {} }
+    window.__astockSetTheme(t, false);
+  })();
   // 宽度兜底：服务端按 UA 分流后，若代理改写了 UA 头导致移动端没识别到，
   // 前端用真实 navigator.userAgent + 窄屏补跳一次；?view=desktop / Cookie 不跳。
   (function(){
@@ -3214,8 +3230,8 @@
     if (themeSwitch) {
       const apply = t => {
         t = t === 'light' ? 'light' : 'dark';
-        document.documentElement.dataset.theme = t;
-        try { localStorage.setItem('astock_theme', t); } catch (_) {}
+        if (window.__astockSetTheme) window.__astockSetTheme(t);
+        else document.documentElement.dataset.theme = t;
         themeSwitch.querySelectorAll('[data-theme-value]').forEach(b =>
           b.classList.toggle('active', b.dataset.themeValue === t));
         // 图表画在 canvas 上，颜色在生成 option 时就固化了，切主题后必须重绘。
@@ -3233,7 +3249,11 @@
           e.stopPropagation();
           const t = b.dataset.themeValue;
           apply(t);
-          try { await apiSend('/api/ui/theme', 'POST', {theme: t}); } catch (_) {}
+          try { await apiSend('/api/ui/theme', 'POST', {theme: t}); }
+          catch (e) {
+            // 未登录时服务端不保存个人风格：回落到匿名默认的浅色，避免留下本地脏缓存。
+            if (e && e.status === 401) { apply('light'); toast('登录后保存个人界面风格'); }
+          }
         });
       });
     }
@@ -3326,19 +3346,23 @@
     }
   }
 
-  // 界面风格：head 内联脚本已用 localStorage 秒上色，这里再用服务端配置校准。
-  // 配置页保存后换浏览器也一致；老版本后端没有这个接口时保留本地缓存，不报错。
-  (async () => {
+  // 界面风格：head 内联脚本已按账号缓存秒上色，这里再用服务端配置校准。
+  // 登录 / 退出 / 切换账号都会重新拉一次，保证匿名一律浅色、各账号各用各的。
+  // 老版本后端没有这个接口时保留首屏缓存，不报错。
+  async function syncTheme() {
     try {
       const t = await api('/api/ui/theme');
       const theme = (t && t.theme) || 'light';
       if (window.__astockApplyTheme) window.__astockApplyTheme(theme);
-      else {
-        document.documentElement.dataset.theme = theme;
-        localStorage.setItem('astock_theme', theme);
-      }
+      else if (window.__astockSetTheme) window.__astockSetTheme(theme);
     } catch (_) { /* 老版本后端 / 静态预览：沿用首屏缓存 */ }
-  })();
+  }
+  syncTheme();
+  let __themeSyncTimer = null;
+  window.addEventListener('astock-auth-changed', () => {
+    clearTimeout(__themeSyncTimer);
+    __themeSyncTimer = setTimeout(syncTheme, 60);
+  });
 
   // 写操作：POST / PATCH / DELETE（后端会把 detail 里的话带回来，直接给用户看）
   async function apiSend(path, method, body) {

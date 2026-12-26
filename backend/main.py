@@ -982,16 +982,21 @@ class ThemeIn(BaseModel):
 
 
 @app.get("/api/ui/theme")
-def ui_theme_get():
+def ui_theme_get(request: Request, response: Response):
+    """当前登录账号的界面风格；匿名固定浅色。按人返回，禁止任何中间层缓存。"""
     import ui_config
-    return {"code": 0, "data": ui_config.describe(), "meta": _meta()}
+    response.headers["Cache-Control"] = "no-store"
+    return {"code": 0, "data": ui_config.describe(request), "meta": _meta()}
 
 
 @app.post("/api/ui/theme")
-def ui_theme_set(body: ThemeIn):
+def ui_theme_set(body: ThemeIn, request: Request, response: Response):
     import ui_config
+    response.headers["Cache-Control"] = "no-store"
     try:
-        t = ui_config.set_theme(body.theme)
+        t = ui_config.set_theme(body.theme, request)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     return {"code": 0, "data": {"theme": t}, "meta": _meta()}

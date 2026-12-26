@@ -5,11 +5,27 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Key 配置 · 股票跟踪分析平台</title>
 <script>
-  // 首屏先按本地缓存上色，随后由 fill() 用服务端配置校准。
-  try {
-    var __t = localStorage.getItem('astock_theme');
-    if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
-  } catch (e) {}
+  // 界面风格跟随登录账号：匿名固定浅色；登录用户用自己账号的缓存提前上色，避免闪屏。
+  (function () {
+    window.__astockThemeOwner = function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('astock_auth_v2') || 'null');
+        var u = d && d.access_token && d.user ? d.user : null;
+        return u && (u.owner || u.username) ? String(u.owner || u.username) : '';
+      } catch (e) { return ''; }
+    };
+    window.__astockSetTheme = function (t, persist) {
+      t = t === 'dark' ? 'dark' : 'light';
+      var o = window.__astockThemeOwner();
+      document.documentElement.dataset.theme = t;
+      if (persist !== false && o) {
+        try { localStorage.setItem('astock_theme@' + o, t); } catch (e) {}
+      }
+    };
+    var o = window.__astockThemeOwner(), t = 'light';
+    if (o) { try { t = localStorage.getItem('astock_theme@' + o) === 'dark' ? 'dark' : 'light'; } catch (e) {} }
+    window.__astockSetTheme(t, false);
+  })();
 </script>
 <style>
 :root{
@@ -310,7 +326,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
         <select id="PRODUCER" class="mono"></select>
       </div>
       <div>
-        <label>界面风格 <b>UI theme</b>（保存后主界面刷新生效）</label>
+        <label>界面风格 <b>UI theme</b>（按当前账号保存）</label>
         <select id="theme" class="mono">
           <option value="light">浅色 · 默认</option>
           <option value="dark">深色</option>
@@ -459,8 +475,8 @@ function fill(s) {
 
   const theme = (s.ui && s.ui.theme) || 'light';
   $('theme').value = theme;
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem('astock_theme', theme); } catch (_) {}
+  if (window.__astockSetTheme) window.__astockSetTheme(theme);
+  else document.documentElement.dataset.theme = theme;
 }
 
 function applyPreset() {
@@ -755,7 +771,23 @@ document.addEventListener('astock-role-changed', function () {
   applyRole();
   if (window.AStockAuth && AStockAuth.isAdmin()) loadState();
 });
+
+// 界面风格按当前账号同步：匿名 / 退出登录一律浅色，登录态变化时重算。
+async function syncTheme(){
+  try {
+    const h = (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
+    const r = await fetch(API_BASE + '/api/ui/theme', {cache:'no-store', headers: h});
+    const j = await r.json();
+    const t = j && j.data && j.data.theme;
+    if ((t === 'light' || t === 'dark') && window.__astockSetTheme) window.__astockSetTheme(t);
+  } catch (e) {}
+}
+let THEME_T = null;
+window.addEventListener('astock-auth-changed', () => {
+  clearTimeout(THEME_T); THEME_T = setTimeout(syncTheme, 60);
+});
 initRole();
+syncTheme();
 </script>
 
 <script>
