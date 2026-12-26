@@ -15,13 +15,20 @@
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from typing import Any
 
+from admin_guard import require_admin
 from . import calendar as cal
 from .core import get_scheduler
 
-router = APIRouter(prefix="/api/jobs", tags=["scheduler"])
+
+def _admin_only(request: Request) -> None:
+    """调度接口整组只认服务端角色，不认来源 IP，也不依赖前端是否隐藏入口。"""
+    require_admin(request, "调度任务仅超级管理员可操作")
+
+
+router = APIRouter(prefix="/api/jobs", tags=["scheduler"], dependencies=[Depends(_admin_only)])
 
 _holder: dict[str, Any] = {"scheduler": None, "startup_error": None}
 

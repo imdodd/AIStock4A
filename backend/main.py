@@ -1531,7 +1531,7 @@ def market_flow():
 
 
 @app.get("/api/upstream/status")
-def upstream_status():
+def upstream_status(request: Request):
     """上游连通性诊断：一眼区分「代理端口挂了」还是「东财把 IP 封了」。
 
     这两种故障在日志里都表现为 curl rc=56 schannel，极易误判——前者改代理
@@ -1539,6 +1539,8 @@ def upstream_status():
     2026-11-27 P0：熔断状态改由 nethttp 统一维护（按 host、跨进程共享），
     这里直接读聚合结果，覆盖东财全部域名而不只是板块资金流那一条链路。
     """
+    from admin_guard import require_admin
+    require_admin(request, "上游诊断状态仅超级管理员可查看")
     from datasource import nethttp
     return {"code": 0, "data": nethttp.status(), "meta": _meta()}
 
@@ -2310,6 +2312,36 @@ def index(request: Request):
     return FileResponse(p, media_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "no-cache, no-store, must-revalidate",
                                  "Vary": "User-Agent, Cookie"})
+
+
+# ---------------------------------------------------------------- 管理页的服务端边界
+# 前端隐藏菜单、hidden 属性、CSS 都只是展示层：改样式或直接输 URL 就能打开。
+# 因此这几个运维/管理页在 StaticFiles 挂载之前注册显式路由，由服务端按角色 403。
+# 单机模式没有多用户概念，操作者即所有者，正常放行。
+def _serve_admin_page(page: str, request: Request):
+    from admin_guard import is_admin
+    if not is_admin(request):
+        return JSONResponse({"detail": "仅超级管理员可访问该页面"}, status_code=403)
+    p = os.path.join(FRONTEND, page)
+    if not os.path.exists(p):
+        return JSONResponse({"detail": "页面不存在"}, status_code=404)
+    return FileResponse(p, media_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
+@app.get("/static/jobs.html", include_in_schema=False)
+def _admin_page_jobs(request: Request):
+    return _serve_admin_page("jobs.html", request)
+
+
+@app.get("/static/ops.html", include_in_schema=False)
+def _admin_page_ops(request: Request):
+    return _serve_admin_page("ops.html", request)
+
+
+@app.get("/static/analytics.html", include_in_schema=False)
+def _admin_page_analytics(request: Request):
+    return _serve_admin_page("analytics.html", request)
 
 
 if os.path.isdir(FRONTEND):
