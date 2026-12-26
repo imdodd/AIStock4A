@@ -10,11 +10,16 @@
     写 data/snapshot/focus_pool.json，由 /api/signals 与 /api/focus/pool 消费。
     不再额外抓全市场行情：只对入选的几十只补一次精确信号字段与图表缓存。
 
-口径（用户 2026-11-08 确认）：
-    买点  近 10 个交易日 + 阶段 S1/S2 + A/B 档 + 质量分降序，取 Top 60
+口径（用户 2026-11-08 确认，2026-12-26 增加可选档位）：
+    买点  近 10 个交易日 + 阶段 S1/S2 + A/B 档 + 质量分降序，默认取 Top 60
     卖点  近 10 个交易日（卖点无质量分/档位，且多在 S4），
           按「持仓或自选优先 → 信号日 → 破位幅度」取 Top 20
-    合计 80 只。「近 10 个交易日」用沪深300 本地日 K 的交易日历，不是自然日。
+    合计默认 80 只。「近 10 个交易日」用沪深300 本地日 K 的交易日历，不是自然日。
+
+    用户在关注页可选 60 / 80 / 100 只买点（focus_config.CHOICES），因此本任务
+    一次性按最大档 100 生成并预热图表缓存：前 60 只写 items（下游每日邮件、
+    自动交易、买点评测、搜索索引仍只读 items，口径一点不变），第 61~100 只写
+    items_ext，由 /api/signals 与 /api/focus/pool 按用户档位追加展示。
 
 用法（在 backend/ 目录下）：
     python -m jobs.build_focus_pool                 # 汇总 + 预热图表缓存
@@ -22,7 +27,7 @@
     python -m jobs.build_focus_pool --buy 80 --sell 30
 
 产出：
-    data/snapshot/focus_pool.json
+    data/snapshot/focus_pool.json   （items + items_ext）
     data/snapshot/charts/{code}.json   （仅补缺失/落后的，不覆盖已有的前复权快照）
 """
 from __future__ import annotations
@@ -54,7 +59,9 @@ BENCH = "sh000300"
 WINDOW_DAYS = 10
 BUY_STAGES = {1, 2}
 BUY_GRADES = {"A", "B"}
-BUY_LIMIT = 60
+import focus_config                                   # noqa: E402  档位唯一真源
+BUY_LIMIT = focus_config.DEFAULT                      # 默认入选（写 items）
+MAX_BUY_LIMIT = focus_config.MAX                      # 含扩展候选一起预热（写 items_ext）
 SELL_LIMIT = 20
 KLINE_LIMIT = 420
 
@@ -301,8 +308,15 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
 
 
 def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
-          sell_limit: int = SELL_LIMIT) -> dict:
+          sell_limit: int = SELL_LIMIT, max_buy: int = MAX_BUY_LIMIT) -> dict:
+    """一次算出到 max_buy 为止的全部买点候选，再按 buy_limit 切成 items / items_ext。
+
+    enrich 必须覆盖两份：扩展候选同样要有精确触发价、量比和图表缓存，用户把档位
+    调到 100 时，后 40 只点开不能是空白图。切分放在回填重排之后，避免回填的精确
+    质量分把 60/80/100 的边界搞乱。
+    """
     t0 = time.time()
+    max_buy = max(buy_limit, max_buy)
     cut = window_start()
     as_of = market_date()
     sig_as_of = members_as_of()
@@ -311,33 +325,39 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
     if not by_code:
         raise RuntimeError("members 快照为空，先跑 python -m jobs.fetch_members --all --force")
 
-    picked = pick(by_code, cut, related, buy_limit, sell_limit)
-    buys, sells = picked["buys"], picked["sells"]
-    items = [to_row(m, related) for m in buys + sells]
+    picked = pick(by_code, cut, related, max_buy, sell_limit)
+    buys_all, sells = picked["buys"], picked["sells"]
+    all_rows = [to_row(m, related) for m in buys_all + sells]
     log(f"[关注池] 成分股快照 {rows_total} 行 → 去重 {len(by_code)} 只 · "
         f"近 {WINDOW_DAYS} 个交易日自 {cut} · 信号截至 {sig_as_of}（大盘 {as_of}）")
     log(f"[关注池] 候选：买点 {picked['buy_candidates']} 只 / "
-        f"卖点 {picked['sell_candidates']} 只 → 入选 买点 {len(buys)} + "
-        f"卖点 {len(sells)} = {len(items)} 只")
+        f"卖点 {picked['sell_candidates']} 只 → 默认入选 买点 {min(buy_limit, len(buys_all))} + "
+        f"卖点 {len(sells)} · 扩展候选买点 {max(0, len(buys_all) - buy_limit)} 只")
 
     warmed = {"quotes": 0, "matched": 0}
-    if not no_warm and items:
+    if not no_warm and all_rows:
         try:
-            matched, quotes = enrich(items, as_of)
+            matched, quotes = enrich(all_rows, as_of)
             warmed = {"quotes": quotes, "matched": matched}
-            log(f"[关注池] 行情回填 {matched}/{len(items)} 只 · 取到 K 线 {quotes} 只")
+            log(f"[关注池] 行情回填 {matched}/{len(all_rows)} 只 · 取到 K 线 {quotes} 只")
             # 回填的是本次重算的精确质量分（与右侧图表同源，实测与 members 差 -1~+3 分）。
             # 按它重排买点，保证「质量分排序」和列表里显示的分数是同一个数；卖点顺序不动。
-            buy_rows = sorted((x for x in items if x["type"] == "buy"),
+            buy_rows = sorted((x for x in all_rows if x["type"] == "buy"),
                               key=lambda x: x.get("quality") or 0, reverse=True)
-            sell_rows = [x for x in items if x["type"] == "sell"]
-            items[:] = buy_rows + sell_rows
+            sell_rows = [x for x in all_rows if x["type"] == "sell"]
+            all_rows[:] = buy_rows + sell_rows
         except Exception as e:
             log(f"[warn] 行情回填整批失败（不影响列表）：{type(e).__name__}: {e}")
 
+    buy_rows = [x for x in all_rows if x["type"] == "buy"]
+    sell_rows = [x for x in all_rows if x["type"] == "sell"]
+    items = buy_rows[:buy_limit] + sell_rows
+    ext_items = buy_rows[buy_limit:]
+
     rules = {
         "window": f"近 {WINDOW_DAYS} 个交易日（沪深300 交易日历，自 {cut}）",
-        "buy": f"买点：阶段 S1/S2 + A/B 档 + 质量分降序，Top {buy_limit}",
+        "buy": f"买点：阶段 S1/S2 + A/B 档 + 质量分降序，Top {buy_limit}"
+               f"（用户可选 {' / '.join(str(c) for c in focus_config.CHOICES)}，候选已预热到 {max_buy}）",
         "sell": f"卖点：持仓/自选优先 → 信号日 → 破位幅度，Top {sell_limit}（卖点无质量分/档位）",
         "engine": "温斯坦 9 细分态 + 利弗莫尔前 60 日关键点（量≥1.3×MA50，100 分质量分）",
         "source": "东财申万 BK 全量成分股 → members 阶段快照",
@@ -354,16 +374,19 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
         "counts": {
             "buy_candidates": picked["buy_candidates"],
             "sell_candidates": picked["sell_candidates"],
-            "buy": len(buys), "sell": len(sells), "picked": len(items),
+            "buy": len(buy_rows[:buy_limit]), "sell": len(sell_rows),
+            "buy_ext": len(ext_items), "picked": len(items),
         },
         "warmed": warmed,
         "meta": {
             "date": as_of, "signals_as_of": sig_as_of, "universe": len(by_code),
-            "picked": len(items), "buy": len(buys), "sell": len(sells),
+            "picked": len(items), "buy": len(buy_rows[:buy_limit]), "sell": len(sell_rows),
             "window_from": cut, "window_days": WINDOW_DAYS, "generated_at": now,
-            "rules": rules,
+            "buy_limit": buy_limit, "buy_limit_choices": list(focus_config.CHOICES),
+            "buy_ext": len(ext_items), "rules": rules,
         },
         "items": items,
+        "items_ext": ext_items,
     }
     SNAP.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_suffix(".json.tmp")
@@ -378,8 +401,10 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="汇总全市场关注池")
     ap.add_argument("--no-warm", action="store_true", help="不抓行情、不预热图表缓存")
-    ap.add_argument("--buy", type=int, default=BUY_LIMIT, help="买点入选上限")
+    ap.add_argument("--buy", type=int, default=BUY_LIMIT, help="买点默认入选上限")
+    ap.add_argument("--max-buy", type=int, default=MAX_BUY_LIMIT, help="含扩展候选的买点生成上限")
     ap.add_argument("--sell", type=int, default=SELL_LIMIT, help="卖点入选上限")
     a = ap.parse_args()
-    r = build(no_warm=a.no_warm, buy_limit=a.buy, sell_limit=a.sell)
+    r = build(no_warm=a.no_warm, buy_limit=a.buy, sell_limit=a.sell,
+              max_buy=a.max_buy)
     print(json.dumps(r["counts"], ensure_ascii=False))

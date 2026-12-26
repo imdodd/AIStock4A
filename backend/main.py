@@ -210,29 +210,100 @@ def _focus_pool() -> dict:
             "items": _load("signals.json") or []}
 
 
+def _focus_items(buy_limit: int) -> tuple[list[dict], dict]:
+    """按「买点最多 N 只」拼关注列表：主池 items + 扩展候选 items_ext。
+
+    items 始终是默认档（Top 60 买点 + Top 20 卖点），每日邮件 / 自动交易 /
+    买点评测 / 搜索索引只读 items，不受任何用户档位影响。扩展买点插在买点
+    末尾、卖点之前，保持前端「先买点后卖点」的展示次序。
+    """
+    d = _focus_pool()
+    items = [x for x in (d.get("items") or []) if isinstance(x, dict)]
+    ext = [x for x in (d.get("items_ext") or []) if isinstance(x, dict)
+           and x.get("type") == "buy"]
+    buys = [x for x in items if x.get("type") == "buy"]
+    others = [x for x in items if x.get("type") != "buy"]
+    need = max(0, int(buy_limit) - len(buys))
+    if need and ext:
+        seen = {x.get("code") for x in buys}
+        extra = [x for x in ext if x.get("code") not in seen][:need]
+        items = buys + extra + others
+    return items, d
+
+
 @app.get("/api/signals")
-def signals(response: Response, type: str | None = None, grade: str | None = None,
-            limit: int = 200):
+def signals(request: Request, response: Response, type: str | None = None,
+            grade: str | None = None, limit: int | None = None):
     # 关注池每日被 EOD 覆盖写，浏览器/代理一旦缓存住旧 JSON，F5 也看不出变化：
     # 名字和价格还是前一交易日的版本，看起来像「关注模块没更新」。
     response.headers["Cache-Control"] = "no-store"
-    rows = _focus_pool()["items"]
+    import focus_config
+    if limit is None:
+        # 不带 limit：按当前用户的关注数量档位（默认 60）取数
+        rows, _ = _focus_items(focus_config.get_limit(request))
+        cap = 200
+    else:
+        # 显式 limit 保持旧语义：对默认池做行数截断，供调试/内部调用
+        rows, cap = _focus_pool()["items"], limit
     if type in ("buy", "sell"):
         rows = [r for r in rows if r.get("type") == type]
     if grade:
         rows = [r for r in rows if r.get("grade") == grade]
-    return {"code": 0, "data": rows[:limit], "meta": _meta()}
+    return {"code": 0, "data": rows[:cap], "meta": _meta()}
 
 
 @app.get("/api/focus/pool")
-def focus_pool(response: Response):
-    """关注池口径元信息（扫描只数 / 入选只数 / 规则 / 数据日），供前端标题展示。"""
+def focus_pool(request: Request, response: Response):
+    """关注池口径元信息（扫描只数 / 入选只数 / 规则 / 数据日），供前端标题展示。
+
+    meta / counts 按当前用户档位重算，标题里的「入选 N 只」才和表格行数对得上。
+    """
     response.headers["Cache-Control"] = "no-store"
-    d = _focus_pool()
+    import focus_config
+    n = focus_config.get_limit(request)
+    items, d = _focus_items(n)
+    ext = d.get("items_ext") or []
+    meta = dict(d.get("meta") or {})
+    meta.update({
+        "picked": len(items),
+        "buy": sum(1 for x in items if x.get("type") == "buy"),
+        "sell": sum(1 for x in items if x.get("type") == "sell"),
+        "buy_limit": n, "buy_limit_choices": list(focus_config.CHOICES),
+        "buy_ext": len(ext), "ext_available": bool(ext),
+    })
+    counts = dict(d.get("counts") or {})
+    counts.update({"picked": len(items), "buy": meta["buy"], "sell": meta["sell"],
+                   "buy_ext": len(ext)})
     return {"code": 0,
-            "data": {"meta": d.get("meta") or {}, "items": d.get("items") or [],
-                     "warmed": d.get("warmed") or {}, "counts": d.get("counts") or {}},
+            "data": {"meta": meta, "items": items,
+                     "warmed": d.get("warmed") or {}, "counts": counts,
+                     "focus_limit": focus_config.describe(request)},
             "meta": _meta()}
+
+
+# ---------------------------------------------------------------- 关注列表数量档位
+class FocusLimitIn(BaseModel):
+    buy_limit: Any   # 交给 focus_config.set_limit 统一校验，非法值一律 400 中文提示
+
+
+@app.get("/api/focus/limit")
+def focus_limit_get(request: Request, response: Response):
+    import focus_config
+    response.headers["Cache-Control"] = "no-store"
+    return {"code": 0, "data": focus_config.describe(request), "meta": _meta()}
+
+
+@app.post("/api/focus/limit")
+def focus_limit_set(request: Request, body: FocusLimitIn):
+    """只改当前用户自己的展示档位；不改共享快照，不影响邮件/自动交易口径。"""
+    import focus_config
+    try:
+        n = focus_config.set_limit(body.buy_limit, request)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"code": 0, "data": focus_config.describe(request), "meta": _meta()}
 
 
 def _watchlist_view() -> list[dict]:

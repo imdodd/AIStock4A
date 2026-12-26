@@ -1363,6 +1363,7 @@
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .chips button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:16px;padding:3px 14px;cursor:pointer;font-size:12px}
   .chips button.active{color:#fff;border-color:rgba(77,141,255,.6);background:rgba(77,141,255,.15)}
+  .chips button.limit-off{opacity:.45;cursor:not-allowed}
   .chips .flabel{font-size:11px;color:var(--muted);align-self:center;margin:0 2px 0 8px;white-space:nowrap}
   .chips .flabel:first-child{margin-left:0}
   /* 多条件排序条：优先级从左到右，点条件换升降序、× 删除、下拉追加、复位 */
@@ -3345,6 +3346,9 @@
   const S = {
     market: null, sectors: [], transitions: [], signals: [], watch: [], holdings: [], alerts: [],
     focusMeta: null,               // 全市场关注池口径（扫描只数/入选只数/规则/数据日）
+    focusLimit: 60,                // 关注列表买点数量档位（用户级，默认 Top 60）
+    focusLimitChoices: [60, 80, 100],
+    focusExtAvailable: false,      // 盘后是否已生成 61~100 名扩展候选
     pnlHistory: [],                // 持仓每日盈亏（EOD 落盘，一天一条；盈亏日历的降级数据源）
     pnlRealized: 0,                // 已清仓已实现盈亏合计（删除持仓时结转）
     // 持仓模块三视图 + 清仓股 / 盈亏日历状态
@@ -5568,7 +5572,34 @@
       + ' 只（买点 ' + m.buy + ' / 卖点 ' + m.sell + '）· 近 ' + m.window_days
       + ' 个交易日自 ' + m.window_from + ' · 信号截至 ' + day
       + (upd ? ' · 池子更新 ' + upd : '')
-      + ' · 买点 S1/S2 + A/B 档按质量分 · 点表头：倒序→正序→取消，按点击先后多条件排序 · 悬停列头看口径与公式</span>';
+      + ' · 买点 Top ' + (m.buy_limit || S.focusLimit)
+      + ' · S1/S2 + A/B 档按质量分'
+      + (S.focusExtAvailable ? '' : ' · 扩展候选未生成')
+      + ' · 点表头：倒序→正序→取消，按点击先后多条件排序 · 悬停列头看口径与公式</span>';
+  }
+
+  // 关注数量档位是「用户级」的：写服务端 owner_kv，换设备仍在；
+  // 共享快照不动，因此每日邮件 / 自动交易 / 买点评测的口径不受影响。
+  async function setFocusLimit(n) {
+    const choices = S.focusLimitChoices || [];
+    if (!choices.includes(Number(n))) return;
+    try {
+      await apiSend('/api/focus/limit', 'POST', { buy_limit: Number(n) });
+      const [signals, pool] = await Promise.all([
+        api('/api/signals'), api('/api/focus/pool').catch(() => null),
+      ]);
+      S.signals = signals || [];
+      const conf = pool && pool.focus_limit;
+      S.focusLimit = (conf && conf.buy_limit) || Number(n);
+      S.focusLimitChoices = (conf && conf.choices) || choices;
+      const m = (pool && pool.meta) || S.focusMeta || {};
+      S.focusMeta = m;
+      S.focusExtAvailable = !!m.ext_available;
+      S.focusPin = false;
+      await renderFocusTab(true);
+    } catch (e) {
+      toast((e && e.detail) || '关注数量设置失败', true);
+    }
   }
 
   function renderSignalTable() {
@@ -5595,7 +5626,20 @@
       + chip('全部', 'data-board', '', !S.signalBoard)
       + presentBoards(S.signals).map(([b, n]) => chip(`${b}（${n}）`, 'data-board', b, S.signalBoard === b)).join('')
       + `</div>`
+      + `<div class="chips"><span class="flabel">数量</span>`
+      + (S.focusLimitChoices || []).map(n => {
+          const off = n > 60 && !S.focusExtAvailable;
+          return `<button data-limit="${n}" class="${S.focusLimit === n ? 'active' : ''}${off ? ' limit-off' : ''}"`
+            + (off ? ' disabled title="盘后生成扩展候选后可选"' : ` title="买点 Top ${n}（存到我的账号）"`)
+            + `>Top ${n}</button>`;
+        }).join('')
+      + `</div>`
       + `<div id="signalSortBar" class="sort-bar"></div>`;
+
+    $$('#signalFilter button[data-limit]').forEach(b => b.addEventListener('click', () => {
+      if (b.disabled) return;
+      setFocusLimit(Number(b.dataset.limit));
+    }));
 
     $$('#signalFilter button[data-type], #signalFilter button[data-grade], #signalFilter button[data-sub], #signalFilter button[data-board]').forEach(b => b.addEventListener('click', () => {
       if (b.dataset.type) S.signalFilter = b.dataset.type;
@@ -13409,8 +13453,13 @@
         // 盈亏统计（按日/按月 + 已实现台账）；旧后端无此接口时降级到每日历史
         api('/api/holdings/pnl/stats').catch(() => null),
       ]);
+      const __fl = (focusPool && focusPool.focus_limit) || null;
+      const __fm = (focusPool && focusPool.meta) || null;
       Object.assign(S, { market, sectors, transitions, signals, watch, holdings, alerts,
-                         focusMeta: (focusPool && focusPool.meta) || null,
+                         focusMeta: __fm,
+                         focusLimit: (__fl && __fl.buy_limit) || 60,
+                         focusLimitChoices: (__fl && __fl.choices) || [60, 80, 100],
+                         focusExtAvailable: !!(__fm && __fm.ext_available),
                          pnlHistory: (pnlStats && pnlStats.daily) || [],
                          realizedEntries: (pnlStats && pnlStats.realized_entries) || [],
                          pnlRealized: (pnlStats && pnlStats.realized_total) || 0,
