@@ -39,6 +39,7 @@ body{margin:0;background:var(--bg);color:var(--txt);
                    radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent);}
 .wrap{max-width:960px;margin:0 auto;padding:18px 20px 30px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+header a[hidden]{display:none}
 h1{font-size:18px;margin:0;letter-spacing:.4px;font-weight:650}
 h1 span{color:var(--violet)}
 .badge{font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
@@ -131,8 +132,8 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
   <span class="badge">实例 <span id="inst">—</span></span>
   <span class="grow"></span>
-  <a href="/static/jobs.html"><button>调度管理</button></a>
-  <a href="/static/ops.html"><button style="margin-left:6px">运行监控</button></a>
+  <a href="/static/jobs.html" data-admin-only="1"><button>调度管理</button></a>
+  <a href="/static/ops.html" data-admin-only="1"><button style="margin-left:6px">运行监控</button></a>
   <a href="/"><button style="margin-left:6px">返回主界面</button></a>
 </header>
 
@@ -681,9 +682,10 @@ async function loadPersonal() {
   try {
     paintPersonal(await post('/api/llm-personal/state') || {});
   } catch (e) {
-    $('pChip').textContent = '不可用';
+    const needLogin = /401|未登录|请先登录|登录后再/.test(e.message || '');
+    $('pChip').textContent = needLogin ? '登录后可用' : '不可用';
     $('pChip').className = 'chip no';
-    $('pTestHint').textContent = e.message;
+    $('pTestHint').textContent = needLogin ? '请先登录后再配置个人密钥' : e.message;
   }
 }
 async function savePersonal() {
@@ -719,24 +721,42 @@ async function testPersonal() {
     hint.style.color = 'var(--err)';
   }
 }
-$('pSaveBtn').addEventListener('click', savePersonal);
-$('pTestBtn').addEventListener('click', testPersonal);
+function withLogin(fn) {
+  return function () {
+    if (window.AStockAuth && AStockAuth.requireLogin) AStockAuth.requireLogin(function () { loadPersonal(); fn(); });
+    else fn();
+  };
+}
+$('pSaveBtn').addEventListener('click', withLogin(savePersonal));
+$('pTestBtn').addEventListener('click', withLogin(testPersonal));
 
-async function initRole() {
-  let admin = false;
-  try {
-    if (window.AStockAuth && AStockAuth.loadMe) await AStockAuth.loadMe();
-    admin = !!(window.AStockAuth && AStockAuth.isAdmin());
-  } catch (e) { admin = false; }
+function applyRole() {
+  const admin = !!(window.AStockAuth && AStockAuth.isAdmin());
   $('form').hidden = !admin;
   $('adminDoc').hidden = !admin;
   $('adminFoot').hidden = !admin;
-  if (admin) loadState();
+  document.querySelectorAll('[data-admin-only]').forEach(el => { el.hidden = !admin; });
+  if (!admin) {
+    $('apiDot').className = 'dot';
+    $('apiText').textContent = '个人密钥模式';
+  }
+}
+async function initRole() {
+  try {
+    if (window.AStockAuth && AStockAuth.loadMe) await AStockAuth.loadMe();
+  } catch (e) {}
+  applyRole();
+  if (window.AStockAuth && AStockAuth.isAdmin()) loadState();
   await loadPersonal();
 }
+document.addEventListener('astock-role-changed', function () {
+  applyRole();
+  if (window.AStockAuth && AStockAuth.isAdmin()) loadState();
+});
 initRole();
 </script>
 
+<script>
 /* MOBILE-TABLE-SCRIPT-START 移动端表格卡片化（复用自主页面脚本） */
 (function(){
   var MOB_MQ = window.matchMedia('(max-width:767px)'), t=null;
@@ -798,6 +818,7 @@ initRole();
   else document.addEventListener('DOMContentLoaded',function(){setTimeout(scan,50);});
 })();
 /* MOBILE-TABLE-SCRIPT-END */
+</script>
 
 </body>
 </html>
