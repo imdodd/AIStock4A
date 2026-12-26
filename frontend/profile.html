@@ -127,7 +127,7 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
     <div class="msg" id="tplMsg"></div>
   </section>
 
-  <!-- Webhook 推送入口暂隐，待用户开通机器人账号后再移除 hidden 恢复 -->
+  <!-- Webhook 推送与发件箱 SMTP 同为管理员可见，普通用户隐藏 -->
   <section class="card hidden" id="webhookCard">
     <div class="card-head"><h2>Webhook 推送</h2><span class="badge off" id="webhookStatus">未开启</span></div>
     <p class="desc">也可以把同一份盘后买点简报推到飞书、钉钉、企业微信或自建服务，与邮箱可同时开启。</p>
@@ -290,6 +290,19 @@ async function previewTemplate(style) {
 }
 
 let isAdminUser = false;
+let smtpOk = false;
+let reloadTimer = null;
+function applyAdminCards() {
+  // 展示层：管理员可见 Webhook 与发件箱；服务端 403 才是安全边界。
+  $('webhookCard').classList.toggle('hidden', !isAdminUser);
+  $('smtpCard').classList.toggle('hidden', !(isAdminUser && smtpOk));
+  const safe = document.querySelector('.safe');
+  if (safe) {
+    safe.innerHTML = isAdminUser
+      ? '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器 <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，仅超级管理员可修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。'
+      : '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；发件服务由管理员统一维护。邮件内容仅为数据分析，<b>不构成买卖建议</b>。';
+  }
+}
 async function load() {
   try {
     if (window.AStockAuth && AStockAuth.loadMe) await AStockAuth.loadMe();
@@ -299,23 +312,28 @@ async function load() {
     const p = await post('/api/notify/profile');
     paintProfile(p.data || {});
   } catch (e) { msg('emailMsg', '加载个人信息失败：' + e.message, false); }
-  // 发件箱 SMTP 属于管理员信息：非管理员连状态查询都不发，卡片始终隐藏。
+  // 发件箱 SMTP 属于管理员信息：非管理员连状态查询都不发。
+  smtpOk = false;
   if (isAdminUser) {
     try {
       const c = await post('/api/notify/config/state');
-      $('smtpCard').classList.remove('hidden');
       paintSmtp(c.data || {});
-    } catch (e) { $('smtpCard').classList.add('hidden'); }
-  } else {
-    $('smtpCard').classList.add('hidden');
+      smtpOk = true;
+    } catch (e) { /* 接口不通/无权限时不展示发件箱卡片 */ }
   }
-  const safe = document.querySelector('.safe');
-  if (safe) {
-    safe.innerHTML = isAdminUser
-      ? '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器 <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，仅超级管理员可修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。'
-      : '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；发件服务由管理员统一维护。邮件内容仅为数据分析，<b>不构成买卖建议</b>。';
-  }
+  applyAdminCards();
 }
+// 管理员登录后角色变化立即重刷，无需手动刷新页面；防抖避免 loadMe 派发的重复事件。
+document.addEventListener('astock-role-changed', function () {
+  const now = !!(window.AStockAuth && AStockAuth.isAdmin());
+  if (now === isAdminUser) return;
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(function () {
+    reloadTimer = null;
+    const cur = !!(window.AStockAuth && AStockAuth.isAdmin());
+    if (cur !== isAdminUser) load();
+  }, 60);
+});
 $('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.href = '/'; };
 document.querySelectorAll('.tpl').forEach(el => el.addEventListener('click', e => {
   if (e.target.closest('[data-preview]')) return;
