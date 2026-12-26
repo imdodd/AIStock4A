@@ -213,6 +213,35 @@ html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);
 @media(orientation:landscape) and (max-height:500px){
   .m-chart{height:210px}
 }
+/* 多股比对：选择条、卡片复选框、竖排比对页 */
+.m-pick{display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;cursor:pointer}
+.m-pick input{position:absolute;opacity:0;width:18px;height:18px;margin:0}
+.m-pick span{display:inline-block;width:15px;height:15px;border:1px solid var(--line);border-radius:4px;
+  background:var(--panel2);position:relative}
+.m-pick input:checked + span{background:var(--accent);border-color:var(--accent)}
+.m-pick input:checked + span::after{content:'';position:absolute;left:4px;top:0;width:4px;height:9px;
+  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+#mcBar{position:fixed;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:60;
+  display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel);box-shadow:0 6px 22px rgba(0,0,0,.45);font-size:12px}
+#mcBar[hidden]{display:none}
+#mcBar .n{color:var(--softblue);font-weight:600}
+#mcBar button{flex:none;min-height:34px;padding:4px 10px;font-size:12px}
+#mcBar button.go{background:var(--accent);border-color:transparent;color:#fff}
+.mc-ctrls{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.mc-ctrls label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.mc-ctrls select,.mc-ctrls input,.mc-ctrls button{font-size:11px;min-height:32px;padding:4px 7px}
+.mc-ranges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.mc-ranges .rr{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
+.mc-ranges .rr b{color:var(--text);font-weight:500}
+.mc-ranges input{font-size:11px;padding:5px 7px;min-height:30px}
+.mc-chart{height:250px;width:100%;margin-bottom:8px}
+.mc-chart.vol{height:160px}
+.mc-pair{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px;background:var(--panel2)}
+.mc-pair .pt{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.mc-pair .sc{color:var(--softblue);font-size:15px;font-weight:600}
+.mc-pair .kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:11px;color:var(--muted)}
+.mc-hint{font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -232,6 +261,7 @@ html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);
   <section id="p-more" class="page"></section>
   <section id="p-members" class="page"></section>
   <section id="p-detail" class="page"></section>
+  <section id="p-compare" class="page"></section>
 </main>
 
 <nav class="m-nav" id="mNav">
@@ -241,6 +271,11 @@ html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);
   <button data-tab="moves"><span>⚡</span>异动</button>
   <button data-tab="more"><span>☰</span>更多</button>
 </nav>
+<div id="mcBar" hidden>
+  <span>比对 · 已选 <span class="n" id="mcN">0</span>/8</span>
+  <button class="go" id="mcGo" disabled>开始比对</button>
+  <button id="mcClear">清空</button>
+</div>
 <div id="mToast" class="m-toast" hidden></div>
 
 <script>
@@ -359,6 +394,7 @@ function nav(tab){
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'p-' + tab));
   $$('#mNav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   window.scrollTo(0, 0);
+  mcBarUpdate();
   renderTab(tab);
 }
 function pushPage(id){
@@ -509,7 +545,7 @@ function paintFocus(){
     + '</div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
-      + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+      +       '<div class="m-item-hd">' + mcPick(r.code, r.name) + '<b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
       + boardTag(r.code) + sigTag(r.type) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
       + '<div class="m-item-mid"><span class="num price ' + upCls(r.chg) + '">' + fmt(r.close != null ? r.close : r.price)
       + ' <small>' + pct(r.chg) + '</small></span>'
@@ -525,6 +561,8 @@ function paintFocus(){
     const r = rows.find(x => x.code === el.dataset.code);
     openStock(r.code, {type:r.type, sub:r.sub, stage:r.stage});
   });
+  mcBind('#p-focus');
+  mcBarUpdate();
 }
 
 // ---------------- 异动 ----------------
@@ -558,7 +596,7 @@ function paintMoves(){
     + dates + tags + stages + boardChips(tagBase, cfg.board, 'data-mb') + '</div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
-      + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+      +       '<div class="m-item-hd">' + mcPick(r.code, r.name) + '<b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
       + boardTag(r.code)
       + '<span class="tag ' + (r.tag === '放量下跌' ? 'tag-down' : 'tag-up') + '">' + he(r.tag || '') + '</span>'
       + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
@@ -581,7 +619,266 @@ function paintMoves(){
     const r = rows.find(x => x.code === el.dataset.code);
     openStock(r.code, {sig:r.sig, sub:r.sub, stage:r.stage});
   });
+  mcBind('#p-moves');
+  mcBarUpdate();
 }
+
+// ---------------- 多股比对（关注 / 异动共用选择集） ----------------
+const MC = {
+  codes: [], names: {}, data: null, inst: [], plans: [],
+  mode: 'absolute', vol: 'ma20', fq: 'qfq', period: 'day',
+  ranges: {}, from: '', to: '', pair: null
+};
+const MC_COLORS = ['#5b8def', '#e74c3c', '#f5a623', '#2ecc71',
+                   '#a78bfa', '#22d3ee', '#f472b6', '#94a3b8'];
+const mcNum = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)))
+  ? '—' : Number(v).toFixed(d);
+function mcPick(code, name) {
+  return '<label class="m-pick"><input type="checkbox" data-mc="' + he(code) + '"'
+    + ' data-mc-name="' + he(name || code) + '"' + (MC.codes.includes(code) ? ' checked' : '')
+    + '/><span></span></label>';
+}
+function mcBarUpdate() {
+  const bar = $('#mcBar'), cur = document.querySelector('.page.active');
+  const inList = cur && (cur.id === 'p-focus' || cur.id === 'p-moves');
+  if (bar) bar.hidden = !inList || MC.codes.length === 0;
+  if ($('#mcN')) $('#mcN').textContent = MC.codes.length;
+  if ($('#mcGo')) $('#mcGo').disabled = MC.codes.length < 2;
+}
+function mcBind(sel) {
+  $$(sel + ' input[data-mc]').forEach(cb => {
+    cb.addEventListener('click', e => e.stopPropagation());
+    cb.addEventListener('change', e => {
+      e.stopPropagation();
+      const c = cb.dataset.mc, on = cb.checked;
+      if (on) {
+        if (!MC.codes.includes(c) && MC.codes.length >= 8) {
+          toast('一次最多比对 8 只股票'); cb.checked = false; return;
+        }
+        if (!MC.codes.includes(c)) MC.codes.push(c);
+        MC.names[c] = cb.dataset.mcName || c;
+      } else {
+        MC.codes = MC.codes.filter(x => x !== c);
+        delete MC.ranges[c];
+      }
+      mcBarUpdate();
+    });
+  });
+}
+function mcQuery() {
+  const q = new URLSearchParams({ codes: MC.codes.join(','), mode: MC.mode,
+    vol: MC.vol, fq: MC.fq, period: MC.period });
+  if (MC.mode === 'relative') {
+    const r = {};
+    MC.codes.forEach(c => { if (MC.ranges[c]) r[c] = MC.ranges[c]; });
+    if (Object.keys(r).length) q.set('ranges', JSON.stringify(r));
+  } else {
+    if (MC.from) q.set('from', MC.from);
+    if (MC.to) q.set('to', MC.to);
+  }
+  return '/api/compare?' + q.toString();
+}
+function mcOpen() {
+  if (MC.codes.length < 2) { toast('至少选择 2 只股票'); return; }
+  pushPage('p-compare');
+  mcBarUpdate();
+  const host = $('#p-compare');
+  host.innerHTML = '<div class="m-dhead"><button class="back">‹ 返回</button>'
+    + '<div class="ttl"><b>多股比对</b><small id="mcHint">加载中…</small></div></div>'
+    + '<div class="m-card"><div class="mc-ctrls">'
+    + '<label>时间轴<select id="mcMode"><option value="absolute">统一时间轴</option>'
+    + '<option value="relative">各自时间段</option></select></label>'
+    + '<label>量能<select id="mcVol"><option value="ma20">量能倍数</option>'
+    + '<option value="turnover">换手率</option></select></label>'
+    + '<label>周期<select id="mcPeriod"><option value="day">日线</option><option value="week">周线</option>'
+    + '<option value="month">月线</option><option value="year">年线</option></select></label>'
+    + '<label>复权<select id="mcFq"><option value="qfq">前复权</option><option value="bfq">不复权</option>'
+    + '<option value="hfq">后复权</option></select></label>'
+    + '<button id="mcApply">应用区间</button><button id="mcCsv">导出数据</button>'
+    + '<button id="mcSave">保存方案</button></div>'
+    + '<div class="mc-ranges" id="mcRanges"></div>'
+    + '<input id="mcPlanName" placeholder="方案名称（可选）" style="width:100%;margin-bottom:8px" />'
+    + '<div class="mc-chart" id="mcPrice"></div><div class="mc-chart vol" id="mcVolChart"></div>'
+    + '</div><div id="mcPairs"></div><div class="m-card" id="mcPlans"></div>';
+  host.querySelector('.back').onclick = () => { popPage(); mcBarUpdate(); };
+  [['mcMode', 'mode'], ['mcVol', 'vol'], ['mcPeriod', 'period'], ['mcFq', 'fq']]
+    .forEach(([id, k]) => { const el = $('#' + id); if (el) el.value = MC[k]; });
+  [['mcMode', 'mode'], ['mcVol', 'vol'], ['mcPeriod', 'period'], ['mcFq', 'fq']]
+    .forEach(([id, k]) => {
+      const el = $('#' + id);
+      if (el) el.onchange = () => { MC[k] = el.value; MC.pair = null; mcLoad(); };
+    });
+  if ($('#mcApply')) $('#mcApply').onclick = mcApplyRanges;
+  if ($('#mcCsv')) $('#mcCsv').onclick = mcCsv;
+  if ($('#mcSave')) $('#mcSave').onclick = mcSavePlan;
+  mcLoad();
+}
+async function mcLoad() {
+  if (MC.codes.length < 2) return;
+  if ($('#mcHint')) $('#mcHint').textContent = '加载中…';
+  try { MC.data = await api(mcQuery()); mcRender(); }
+  catch (e) {
+    if ($('#mcHint')) $('#mcHint').textContent = '';
+    toast('比对数据加载失败：' + e.message);
+  }
+}
+function mcRanges() {
+  const host = $('#mcRanges');
+  if (!host || !MC.data) return;
+  if (MC.mode === 'relative') {
+    host.innerHTML = (MC.data.series || []).map(s => {
+      const r = MC.ranges[s.code] || {};
+      return '<div class="rr"><b>' + he(s.name || s.code) + '</b>'
+        + '<input type="date" data-mc-from="' + he(s.code) + '" value="' + he(r.from || '') + '"/>'
+        + '<input type="date" data-mc-to="' + he(s.code) + '" value="' + he(r.to || '') + '"/></div>';
+    }).join('');
+  } else {
+    host.innerHTML = '<div class="rr"><b>统一区间（可选）</b>'
+      + '<input type="date" id="mcFrom" value="' + he(MC.from) + '"/>'
+      + '<input type="date" id="mcTo" value="' + he(MC.to) + '"/></div>';
+  }
+}
+function mcApplyRanges() {
+  if (MC.mode === 'relative') {
+    const r = {};
+    $$('#mcRanges input[data-mc-from]').forEach(i => {
+      const c = i.dataset.mcFrom, t = $('#mcRanges input[data-mc-to][data-mc-to="' + c + '"]');
+      const f = i.value || '', to = (t && t.value) || '';
+      if (f || to) r[c] = { from: f || null, to: to || null };
+    });
+    MC.ranges = r;
+  } else {
+    MC.from = ($('#mcFrom') || {}).value || '';
+    MC.to = ($('#mcTo') || {}).value || '';
+  }
+  mcLoad();
+}
+function mcDraw() {
+  const d = MC.data;
+  if (!d || !window.echarts) return;
+  MC.inst.forEach(x => { try { x.dispose(); } catch (e) {} });
+  MC.inst = [];
+  const shown = (d.series || []).map((s, i) => ({ s, i })).filter(x =>
+    !MC.pair || MC.pair.includes(x.s.code));
+  const axis = d.axis || [], CC = C();
+  const base = {
+    animation: false, color: MC_COLORS,
+    grid: { left: 46, right: 10, top: 26, bottom: 30 },
+    xAxis: { type: 'category', data: axis, boundaryGap: false,
+      axisLine: { lineStyle: { color: CC.line } }, axisLabel: { color: CC.axis, fontSize: 10 } },
+    tooltip: { trigger: 'axis', confine: true, textStyle: { fontSize: 11 } },
+    legend: { top: 0, textStyle: { color: CC.axis, fontSize: 10 },
+      data: shown.map(x => x.s.name || x.s.code) },
+    dataZoom: [{ type: 'inside' }],
+  };
+  const mk = (key, name, elId) => {
+    const el = $('#' + elId);
+    if (!el) return;
+    const inst = echarts.init(el);
+    MC.inst.push(inst);
+    inst.setOption(Object.assign({}, base, {
+      yAxis: { type: 'value', scale: true, name: name,
+        nameTextStyle: { color: CC.axis, fontSize: 10 },
+        splitLine: { lineStyle: { color: CC.split } },
+        axisLabel: { color: CC.axis, fontSize: 10 } },
+      series: shown.map(({ s, i }) => ({ name: s.name || s.code, type: 'line',
+        data: s[key] || [], showSymbol: false, connectNulls: false,
+        lineStyle: { width: 2, color: MC_COLORS[i % 8] },
+        itemStyle: { color: MC_COLORS[i % 8] } })),
+    }), true);
+  };
+  mk('close_idx', '归一化收盘', 'mcPrice');
+  mk('vol', MC.vol === 'turnover' ? '换手率 %' : '量能倍数', 'mcVolChart');
+}
+function mcRender() {
+  const d = MC.data;
+  if (!d) return;
+  const m = d.meta || {};
+  if ($('#mcHint')) $('#mcHint').textContent = (d.series || []).length + ' 只 · '
+    + (d.axis || []).length + ' 点 · ' + (m.fq || '');
+  mcRanges();
+  mcDraw();
+  mcPairs();
+  mcPlans();
+}
+function mcPairs() {
+  const host = $('#mcPairs');
+  if (!host || !MC.data) return;
+  const sim = MC.data.similarity || [];
+  const nameOf = c => (MC.data.series || []).find(s => s.code === c)?.name || MC.names[c] || c;
+  host.innerHTML = '<div class="m-card"><h3>相似对 <small>' + sim.length + ' 组</small></h3>'
+    + '<div class="mc-hint">形状 45% + 同向 25% + 量能 20% + 领先一致 10%；'
+    + '形状用带约束 DTW 容忍错位，lag&gt;0 表示后者领先。</div>'
+    + (sim.length ? sim.map(x =>
+      '<div class="mc-pair" data-pair="' + he(x.a) + '|' + he(x.b) + '">'
+      + '<div class="pt"><b>' + he(nameOf(x.a)) + ' ↔ ' + he(nameOf(x.b)) + '</b>'
+      + '<span class="sc">' + (x.score === null ? '—' : mcNum(x.score, 1)) + '</span></div>'
+      + '<div class="kv"><span>形状 ' + mcNum(x.shape) + '</span><span>同向 ' + mcNum(x.pearson) + '</span>'
+      + '<span>量能 ' + mcNum(x.vol_pearson) + '</span><span>领先 ' + x.lag + ' 天</span>'
+      + '<span>扭曲 ' + mcNum((x.warp || 0) * 100, 0) + '%</span><span>'
+      + he(x.reason || (x.valid || 0) + ' 有效点') + '</span></div></div>').join('')
+      : '<div class="mc-hint">暂无相似对</div>') + '</div>';
+  $$('#mcPairs .mc-pair').forEach(el => el.onclick = () => {
+    const p = el.dataset.pair.split('|');
+    MC.pair = (MC.pair && MC.pair[0] === p[0] && MC.pair[1] === p[1]) ? null : p;
+    mcPairs(); mcDraw();
+  });
+}
+async function mcPlans() {
+  const box = $('#mcPlans');
+  if (!box) return;
+  try { MC.plans = (await api('/api/compare/plans')).plans || []; }
+  catch (e) { MC.plans = []; }
+  box.innerHTML = '<h3>已存方案 <small>' + MC.plans.length + '</small></h3>'
+    + (MC.plans.length ? MC.plans.map(p =>
+      '<button data-mcp="' + he(p.id) + '" style="margin:0 6px 6px 0">' + he(p.name) + '</button>'
+      + '<button data-mcd="' + he(p.id) + '" style="margin:0 6px 6px 0">×</button>').join('')
+      : '<div class="mc-hint">未登录或未保存方案</div>');
+  $$('#mcPlans button[data-mcp]').forEach(b => b.onclick = () => {
+    const p = MC.plans.find(x => String(x.id) === b.dataset.mcp);
+    if (!p) return;
+    MC.codes = (p.codes || []).slice(0, 8);
+    MC.names = {}; MC.mode = p.mode || 'absolute'; MC.vol = p.vol || 'ma20';
+    MC.fq = p.fq || 'qfq'; MC.period = p.period || 'day';
+    MC.ranges = p.ranges || {}; MC.from = p.from || ''; MC.to = p.to || '';
+    MC.pair = null; mcBarUpdate(); mcOpen(); toast('已载入方案：' + (p.name || ''));
+  });
+  $$('#mcPlans button[data-mcd]').forEach(b => b.onclick = async () => {
+    try { await api('/api/compare/plans/' + encodeURIComponent(b.dataset.mcd), { method: 'DELETE' }); mcPlans(); }
+    catch (e) { toast('删除失败：' + e.message); }
+  });
+}
+async function mcSavePlan() {
+  const dflt = MC.codes.map(c => MC.names[c] || c).slice(0, 2).join(' / ');
+  const body = { name: (($('#mcPlanName') || {}).value || '').trim()
+      || dflt + (MC.codes.length > 2 ? ' 等 ' + MC.codes.length + ' 只' : ''),
+    codes: MC.codes.slice(), mode: MC.mode, vol: MC.vol, fq: MC.fq, period: MC.period,
+    ranges: MC.ranges, from: MC.from || null, to: MC.to || null };
+  try {
+    await api('/api/compare/plans', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    mcPlans(); toast('方案已保存');
+  } catch (e) { toast('保存失败：' + e.message); }
+}
+function mcCsv() {
+  const d = MC.data;
+  if (!d) return;
+  const rows = [['axis'].concat((d.series || []).flatMap(s =>
+    [(s.name || s.code) + ' 日期', (s.name || s.code) + ' 走势', (s.name || s.code) + ' 量能']))];
+  (d.axis || []).forEach((a, i) => rows.push([a].concat((d.series || []).flatMap(s =>
+    [(s.dates || [])[i] || '', (s.close_idx || [])[i] ?? '', (s.vol || [])[i] ?? '']))));
+  const text = '\ufeff' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  a.download = '多股比对.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('#mcGo').onclick = mcOpen;
+$('#mcClear').onclick = () => {
+  MC.codes = []; MC.names = {}; MC.ranges = {}; MC.pair = null;
+  $$('input[data-mc]').forEach(cb => { cb.checked = false; });
+  mcBarUpdate();
+};
 
 // ---------------- 更多 / 设置 ----------------
 async function renderMore(){

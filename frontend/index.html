@@ -2109,6 +2109,72 @@
   .plan-table td:first-child{white-space:nowrap;color:var(--text)}
   .thr{color:var(--muted);font-size:10px;display:block;margin-top:2px}
   .modal.wide{width:min(860px,94vw);max-width:94vw}
+
+  /* ===== 多股比对：选择条 + 全屏抽屉 ===== */
+  .cmp-pick{display:inline-flex;align-items:center;vertical-align:middle;margin-right:6px;cursor:pointer}
+  .cmp-pick input{position:absolute;opacity:0;width:14px;height:14px;margin:0;cursor:pointer}
+  .cmp-pick span{display:inline-block;width:13px;height:13px;border:1px solid var(--line);border-radius:3px;
+    background:var(--panel2);position:relative;box-sizing:border-box}
+  .cmp-pick input:checked + span{background:var(--accent);border-color:var(--accent)}
+  .cmp-pick input:checked + span::after{content:'';position:absolute;left:3px;top:0px;width:4px;height:8px;
+    border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+  .cmp-pick input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+  #cmpBar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:210;display:none;
+    align-items:center;gap:10px;padding:9px 14px;border:1px solid var(--line);border-radius:12px;
+    background:var(--panel);box-shadow:0 8px 30px rgba(0,0,0,.4);font-size:12px;color:var(--text)}
+  #cmpBar.show{display:flex}
+  #cmpBar .n{color:var(--softblue);font-weight:600}
+  #cmpBar button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:7px;
+    padding:5px 12px;font-size:12px;cursor:pointer}
+  #cmpBar button.go{background:var(--accent);border-color:transparent;color:#fff}
+  #cmpBar button:disabled{opacity:.45;cursor:not-allowed}
+  .cmp-mask{position:fixed;inset:0;z-index:230;background:rgba(6,9,14,.84);display:none;padding:14px}
+  .cmp-mask.show{display:block}
+  .cmp-panel{width:100%;height:100%;display:flex;flex-direction:column;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .cmp-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);flex:none}
+  .cmp-head h4{margin:0;font-size:15px;font-weight:600;white-space:nowrap}
+  .cmp-head .hint{font-size:11px;color:var(--muted)}
+  .cmp-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .cmp-ctrls label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+  .cmp-ctrls select,.cmp-ctrls input{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:6px;padding:4px 7px;font-size:11px}
+  .cmp-acts{margin-left:auto;display:flex;gap:7px}
+  .cmp-acts button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer}
+  .cmp-acts button:hover{border-color:var(--accent)}
+  .cmp-acts button.x{font-size:16px;line-height:1;padding:4px 9px}
+  .cmp-ranges{display:none;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:8px 14px;
+    border-bottom:1px solid var(--line);background:var(--panel2);flex:none;max-height:150px;overflow:auto}
+  .cmp-ranges.show{display:flex}
+  .cmp-ranges .rr{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
+  .cmp-ranges .rr b{color:var(--text);font-weight:500}
+  .cmp-ranges .rr input{background:var(--panel);border:1px solid var(--line);color:var(--text);
+    border-radius:5px;padding:3px 6px;font-size:11px}
+  .cmp-body{flex:1 1 auto;display:flex;min-height:0}
+  .cmp-chart{flex:1 1 auto;min-width:0;height:100%}
+  .cmp-side{width:280px;flex:none;border-left:1px solid var(--line);overflow:auto;padding:10px 12px;font-size:12px}
+  .cmp-side h5{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--text)}
+  .cmp-side .note{color:var(--muted);font-size:11px;line-height:1.6;margin-bottom:10px}
+  .cmp-pair{border:1px solid var(--line);border-radius:8px;padding:8px 9px;margin-bottom:8px;cursor:pointer;background:var(--panel2)}
+  .cmp-pair:hover,.cmp-pair.on{border-color:var(--accent)}
+  .cmp-pair .pt{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:5px}
+  .cmp-pair .pn{color:var(--text);font-weight:600}
+  .cmp-pair .sc{color:var(--softblue);font-size:14px;font-weight:600}
+  .cmp-pair .kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;color:var(--muted);font-size:11px}
+  .cmp-side .plan{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+  .cmp-side .plan button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer;margin:0 5px 5px 0}
+  .cmp-side .plan button:hover{border-color:var(--accent)}
+  .cmp-ctrls button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer}
+  .cmp-ctrls button:hover{border-color:var(--accent)}
+  .modal-mask{z-index:240}
+  @media (max-width:900px){
+    .cmp-side{width:210px}
+    .cmp-acts{margin-left:0}
+    .cmp-ctrls{gap:5px}
+  }
   @media (max-width:1200px){.info-grid{grid-template-columns:1fr}}
   .loading{color:var(--muted);text-align:center;padding:28px 0;font-size:13px}
   .loading .dot{display:inline-block;animation:blink 1.2s infinite}
@@ -2946,6 +3012,50 @@
     口径：徽标显示「连续 3 个交易日同态确认」后的状态，底层逐日原值可在图表阶段带中回放；RS60 = 标的 60 日涨幅 − 沪深300 60 日涨幅。<strong>本页仅为研究工具，不构成任何买卖建议。</strong><br/>
     问题反馈 / 交流合作：<a href="https://x.com/li_dodd1314" target="_blank" rel="noopener noreferrer">联系我（X / Twitter @li_dodd1314）</a>
   </footer>
+</div>
+
+<div id="cmpBar">
+  <span>多股比对 · 已选 <span class="n" id="cmpN">0</span>/8</span>
+  <button class="go" id="cmpGo" disabled>开始比对</button>
+  <button id="cmpClear">清空</button>
+</div>
+
+<div class="cmp-mask" id="cmpMask">
+  <div class="cmp-panel">
+    <div class="cmp-head">
+      <h4>多股比对 <span class="hint" id="cmpHint"></span></h4>
+      <div class="cmp-ctrls">
+        <label>时间轴<select id="cmpMode">
+          <option value="absolute">统一时间轴</option>
+          <option value="relative">各自时间段（相对交易日）</option>
+        </select></label>
+        <label>量能<select id="cmpVol">
+          <option value="ma20">量能倍数 / MA20</option>
+          <option value="turnover">换手率 %</option>
+        </select></label>
+        <label>周期<select id="cmpPeriod">
+          <option value="day">日线</option><option value="week">周线</option>
+          <option value="month">月线</option><option value="year">年线</option>
+        </select></label>
+        <label>复权<select id="cmpFq">
+          <option value="qfq">前复权</option><option value="bfq">不复权</option>
+          <option value="hfq">后复权</option>
+        </select></label>
+        <button id="cmpApply" style="display:none">应用区间</button>
+      </div>
+      <div class="cmp-acts">
+        <button id="cmpPng">导出图</button>
+        <button id="cmpCsv">导出数据</button>
+        <button id="cmpSave">保存方案</button>
+        <button class="x" id="cmpClose" title="关闭">×</button>
+      </div>
+    </div>
+    <div class="cmp-ranges" id="cmpRanges"></div>
+    <div class="cmp-body">
+      <div class="cmp-chart" id="cmpChart"></div>
+      <div class="cmp-side" id="cmpSide"></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -5602,6 +5712,346 @@
     }
   }
 
+  // ================= 多股比对（关注 / 异动共用选择集） =================
+  // 复选框嵌在首列内部，不新增 <td>：现有列宽、冻结列、多条件排序、移动端
+  // 卡片化的列索引全部不受影响；点击/变更都 stopPropagation，不触发「点行看详情」。
+  const CMP = {
+    codes: [], names: {}, data: null, inst: null,
+    mode: 'absolute', vol: 'ma20', fq: 'qfq', period: 'day',
+    ranges: {}, from: '', to: '', pair: null, plans: []
+  };
+  const CMP_COLORS = ['#5b8def', '#e74c3c', '#f5a623', '#2ecc71',
+                      '#a78bfa', '#22d3ee', '#f472b6', '#94a3b8'];
+  const cmpEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cmpNum = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)))
+    ? '—' : Number(v).toFixed(d);
+
+  function cmpPick(code, name) {
+    return `<label class="cmp-pick" title="加入多股比对"><input type="checkbox" data-cmp="${cmpEsc(code)}"`
+      + ` data-cmp-name="${cmpEsc(name || code)}"${CMP.codes.includes(code) ? ' checked' : ''}/><span></span></label>`;
+  }
+  function cmpBarUpdate() {
+    const bar = $('#cmpBar');
+    if (!bar) return;
+    bar.classList.toggle('show', CMP.codes.length > 0);
+    if ($('#cmpN')) $('#cmpN').textContent = CMP.codes.length;
+    const go = $('#cmpGo');
+    if (go) go.disabled = CMP.codes.length < 2;
+  }
+  function cmpToggle(code, name, on) {
+    if (on) {
+      if (!CMP.codes.includes(code) && CMP.codes.length >= 8) {
+        toast('一次最多比对 8 只股票', true);
+        return false;
+      }
+      if (!CMP.codes.includes(code)) CMP.codes.push(code);
+      CMP.names[code] = name || code;
+    } else {
+      CMP.codes = CMP.codes.filter(c => c !== code);
+      delete CMP.ranges[code];
+    }
+    cmpBarUpdate();
+    return true;
+  }
+  function bindCmpPicks(sel) {
+    $$(sel + ' input[data-cmp]').forEach(cb => {
+      cb.addEventListener('click', e => e.stopPropagation());
+      cb.addEventListener('change', e => {
+        e.stopPropagation();
+        if (!cmpToggle(cb.dataset.cmp, cb.dataset.cmpName, cb.checked)) cb.checked = false;
+      });
+    });
+  }
+  function cmpQuery() {
+    const q = new URLSearchParams({ codes: CMP.codes.join(','), mode: CMP.mode,
+      vol: CMP.vol, fq: CMP.fq, period: CMP.period });
+    if (CMP.mode === 'relative') {
+      const r = {};
+      CMP.codes.forEach(c => { if (CMP.ranges[c]) r[c] = CMP.ranges[c]; });
+      if (Object.keys(r).length) q.set('ranges', JSON.stringify(r));
+    } else {
+      if (CMP.from) q.set('from', CMP.from);
+      if (CMP.to) q.set('to', CMP.to);
+    }
+    return '/api/compare?' + q.toString();
+  }
+  async function cmpLoad() {
+    if (CMP.codes.length < 2) return;
+    if ($('#cmpHint')) $('#cmpHint').textContent = '加载中…';
+    try {
+      CMP.data = await api(cmpQuery());
+      cmpRender();
+    } catch (e) {
+      if ($('#cmpHint')) $('#cmpHint').textContent = '';
+      toast((e && (e.detail || e.message)) || '比对数据加载失败', true);
+    }
+  }
+  function cmpRender() {
+    const d = CMP.data;
+    if (!d) return;
+    const m = d.meta || {};
+    if ($('#cmpHint')) $('#cmpHint').textContent =
+      `${(d.series || []).length} 只 · ${(d.axis || []).length} 个坐标点 · ${m.fq || ''}`
+      + (m.warnings && m.warnings.length ? ' · ' + m.warnings.join('；') : '');
+    cmpRenderRanges();
+    cmpRenderSide();
+    cmpDraw();
+    cmpLoadPlans();
+  }
+  function cmpRenderRanges() {
+    const host = $('#cmpRanges');
+    if (!host) return;
+    const apply = $('#cmpApply');
+    if (CMP.mode === 'relative') {
+      host.innerHTML = (CMP.data.series || []).map(s => {
+        const r = CMP.ranges[s.code] || {};
+        return `<div class="rr"><b>${cmpEsc(s.name || s.code)}</b>`
+          + `<label>起<input type="date" data-cmp-from="${cmpEsc(s.code)}" value="${cmpEsc(r.from || '')}"/></label>`
+          + `<label>止<input type="date" data-cmp-to="${cmpEsc(s.code)}" value="${cmpEsc(r.to || '')}"/></label></div>`;
+      }).join('') + `<span class="hint" style="font-size:11px;color:var(--muted)">各自首日对齐为 T0，按第 N 个交易日比较</span>`;
+    } else {
+      host.innerHTML = `<div class="rr"><b>统一区间（可选）</b>`
+        + `<label>起<input type="date" id="cmpFrom" value="${cmpEsc(CMP.from)}"/></label>`
+        + `<label>止<input type="date" id="cmpTo" value="${cmpEsc(CMP.to)}"/></label></div>`
+        + `<span class="hint" style="font-size:11px;color:var(--muted)">并集交易日历，停牌日留空不插值</span>`;
+    }
+    host.classList.add('show');
+    if (apply) apply.style.display = '';
+  }
+  function cmpApplyRanges() {
+    if (CMP.mode === 'relative') {
+      const r = {};
+      $$('#cmpRanges input[data-cmp-from]').forEach(i => {
+        const c = i.dataset.cmpFrom;
+        const t = $(`#cmpRanges input[data-cmp-to][data-cmp-to="${c}"]`);
+        const f = i.value || '', to = (t && t.value) || '';
+        if (f || to) r[c] = { from: f || null, to: to || null };
+      });
+      CMP.ranges = r;
+    } else {
+      CMP.from = ($('#cmpFrom') || {}).value || '';
+      CMP.to = ($('#cmpTo') || {}).value || '';
+    }
+    cmpLoad();
+  }
+  function cmpCss(name, fallback) {
+    try { return (getComputedStyle(document.documentElement).getPropertyValue(name) || '').trim() || fallback; }
+    catch (e) { return fallback; }
+  }
+  function cmpDraw() {
+    const d = CMP.data;
+    const el = $('#cmpChart');
+    if (!d || !el || !window.echarts) return;
+    if (!CMP.inst) CMP.inst = echarts.init(el);
+    const all = d.series || [];
+    const shown = all.map((s, i) => ({ s, i })).filter(x =>
+      !CMP.pair || CMP.pair.includes(x.s.code));
+    const axis = d.axis || [];
+    const txt = cmpCss('--text', '#d5dbe6'), muted = cmpCss('--muted', '#8a93a6');
+    const line = cmpCss('--line', '#232c3b');
+    const priceSeries = shown.map(({ s, i }) => ({
+      name: s.name || s.code, type: 'line', data: s.close_idx || [],
+      showSymbol: false, connectNulls: false, smooth: false,
+      lineStyle: { width: 2, color: CMP_COLORS[i % 8] },
+      itemStyle: { color: CMP_COLORS[i % 8] }, xAxisIndex: 0, yAxisIndex: 0,
+    }));
+    const volSeries = shown.map(({ s, i }) => ({
+      name: '量·' + (s.name || s.code), type: 'line', data: s.vol || [],
+      showSymbol: false, connectNulls: false, smooth: false,
+      lineStyle: { width: 1.3, color: CMP_COLORS[i % 8], opacity: .85 },
+      itemStyle: { color: CMP_COLORS[i % 8] }, xAxisIndex: 1, yAxisIndex: 1,
+    }));
+    CMP.inst.setOption({
+      backgroundColor: 'transparent',
+      animation: false,
+      color: CMP_COLORS,
+      legend: { top: 4, left: 10, textStyle: { color: txt, fontSize: 11 },
+                data: priceSeries.map(x => x.name) },
+      tooltip: { trigger: 'axis', confine: true, backgroundColor: cmpCss('--panel', '#151b26'),
+        borderColor: line, textStyle: { color: txt, fontSize: 11 },
+        formatter: ps => {
+          const arr = Array.isArray(ps) ? ps : [ps];
+          const idx = arr.length ? arr[0].dataIndex : 0;
+          const label = axis[idx] || '';
+          const dt = shown.length ? ((shown[0].s.dates || [])[idx] || label) : label;
+          let out = `<b>${cmpEsc(label)}</b>` + (dt !== label ? ` <span style="opacity:.7">${cmpEsc(dt)}</span>` : '');
+          const seen = {};
+          arr.forEach(p => {
+            if (!p || p.value === null || p.value === undefined) return;
+            const key = String(p.seriesName).replace(/^量·/, '');
+            if (seen[key]) return;
+            seen[key] = 1;
+            out += `<br/>${cmpEsc(key)} · 走势 ${cmpNum(p.value)}`
+              + (CMP.vol === 'turnover' ? '%' : '');
+          });
+          arr.filter(p => p && String(p.seriesName).startsWith('量·')).forEach(p => {
+            out += `<br/><span style="opacity:.75">${cmpEsc(String(p.seriesName).slice(2))} · 量能 ${cmpNum(p.value)}`
+              + (CMP.vol === 'turnover' ? '%' : '×') + '</span>';
+          });
+          return out;
+        } },
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      grid: [
+        { left: 52, right: 18, top: 34, height: '54%' },
+        { left: 52, right: 18, top: '72%', height: '19%' },
+      ],
+      xAxis: [
+        { type: 'category', data: axis, gridIndex: 0, boundaryGap: false,
+          axisLine: { lineStyle: { color: line } }, axisLabel: { color: muted, fontSize: 10 } },
+        { type: 'category', data: axis, gridIndex: 1, boundaryGap: false,
+          axisLine: { lineStyle: { color: line } }, axisLabel: { color: muted, fontSize: 10 } },
+      ],
+      yAxis: [
+        { type: 'value', gridIndex: 0, scale: true, splitLine: { lineStyle: { color: line } },
+          axisLabel: { color: muted, fontSize: 10 }, name: '归一化收盘', nameTextStyle: { color: muted, fontSize: 10 } },
+        { type: 'value', gridIndex: 1, scale: true, splitLine: { lineStyle: { color: line } },
+          axisLabel: { color: muted, fontSize: 10 }, name: CMP.vol === 'turnover' ? '换手率 %' : '量能倍数',
+          nameTextStyle: { color: muted, fontSize: 10 } },
+      ],
+      dataZoom: [
+        { type: 'inside', xAxisIndex: [0, 1] },
+        { type: 'slider', xAxisIndex: [0, 1], bottom: 4, height: 16,
+          borderColor: line, textStyle: { color: muted, fontSize: 10 } },
+      ],
+      series: priceSeries.concat(volSeries),
+    }, true);
+    CMP.inst.resize();
+  }
+  function cmpRenderSide() {
+    const host = $('#cmpSide');
+    if (!host) return;
+    const sim = CMP.data.similarity || [];
+    const nameOf = c => (CMP.data.series || []).find(s => s.code === c)?.name || CMP.names[c] || c;
+    const head = `<h5>相似对 <span class="hint" style="font-weight:400;color:var(--muted)">${sim.length} 组</span></h5>`
+      + `<div class="note">分数 = 形状 45% + 同向 25% + 量能 20% + 领先一致 10%。`
+      + `形状用带约束 DTW，容忍几天的错位；lag&gt;0 表示后者领先。点某对只看这两只。</div>`;
+    const body = sim.length ? sim.map(x => {
+      const on = CMP.pair && CMP.pair.includes(x.a) && CMP.pair.includes(x.b);
+      return `<div class="cmp-pair${on ? ' on' : ''}" data-pair="${cmpEsc(x.a)}|${cmpEsc(x.b)}">`
+        + `<div class="pt"><span class="pn">${cmpEsc(nameOf(x.a))} ↔ ${cmpEsc(nameOf(x.b))}</span>`
+        + `<span class="sc">${x.score === null ? '—' : cmpNum(x.score, 1)}</span></div>`
+        + `<div class="kv"><span>形状 ${cmpNum(x.shape, 2)}</span><span>同向 ${cmpNum(x.pearson, 2)}</span>`
+        + `<span>量能 ${cmpNum(x.vol_pearson, 2)}</span><span>领先 ${x.lag} 天</span>`
+        + `<span>扭曲 ${cmpNum((x.warp || 0) * 100, 0)}%</span><span>${cmpEsc(x.reason || (x.valid || 0) + ' 有效点')}</span></div></div>`;
+    }).join('') : '<div class="note">暂无相似对</div>';
+    host.innerHTML = head + body + `<div class="plan" id="cmpPlanBox"></div>`;
+    $$('#cmpSide .cmp-pair').forEach(el => el.addEventListener('click', () => {
+      const p = el.dataset.pair.split('|');
+      CMP.pair = (CMP.pair && CMP.pair[0] === p[0] && CMP.pair[1] === p[1]) ? null : p;
+      cmpRenderSide();
+      cmpDraw();
+    }));
+  }
+  async function cmpLoadPlans() {
+    const box = $('#cmpPlanBox');
+    if (!box) return;
+    try { CMP.plans = (await api('/api/compare/plans')).plans || []; }
+    catch (e) { CMP.plans = []; }
+    box.innerHTML = `<h5>已存方案 <span class="hint" style="font-weight:400;color:var(--muted)">${CMP.plans.length}</span></h5>`
+      + (CMP.plans.length ? CMP.plans.map(p =>
+          `<button data-plan="${cmpEsc(p.id)}" title="载入方案">${cmpEsc(p.name)}</button>`
+          + `<button data-plan-del="${cmpEsc(p.id)}" title="删除">×</button>`).join('')
+        : '<div class="note">未登录或未保存方案</div>');
+    $$('#cmpPlanBox button[data-plan]').forEach(b => b.addEventListener('click', () => {
+      const p = CMP.plans.find(x => String(x.id) === b.dataset.plan);
+      if (!p) return;
+      CMP.codes = (p.codes || []).slice(0, 8);
+      CMP.names = {};
+      CMP.mode = p.mode || 'absolute';
+      CMP.vol = p.vol || 'ma20';
+      CMP.fq = p.fq || 'qfq';
+      CMP.period = p.period || 'day';
+      CMP.ranges = p.ranges || {};
+      CMP.from = p.from || ''; CMP.to = p.to || '';
+      CMP.pair = null;
+      ['cmpMode', 'cmpVol', 'cmpPeriod', 'cmpFq'].forEach((id, i) => {
+        const el = $('#' + id);
+        if (el) el.value = [CMP.mode, CMP.vol, CMP.period, CMP.fq][i];
+      });
+      cmpBarUpdate();
+      cmpLoad();
+      toast('已载入方案：' + (p.name || ''));
+    }));
+    $$('#cmpPlanBox button[data-plan-del]').forEach(b => b.addEventListener('click', async () => {
+      try { await apiSend('/api/compare/plans/' + encodeURIComponent(b.dataset.planDel), 'DELETE');
+            cmpLoadPlans(); }
+      catch (e) { toast((e && e.message) || '删除失败', true); }
+    }));
+  }
+  async function cmpSavePlan() {
+    const defaults = CMP.codes.map(c => CMP.names[c] || c);
+    const r = await modalForm({ title: '保存比对方案', desc: '只保存股票与口径参数，按账号隔离',
+      fields: [{ key: 'name', label: '方案名称', value: defaults.slice(0, 2).join(' / ')
+        + (defaults.length > 2 ? ' 等 ' + defaults.length + ' 只' : '') }] });
+    if (!r) return;
+    const body = { name: (r[0] || {}).value, codes: CMP.codes.slice(), mode: CMP.mode,
+      vol: CMP.vol, fq: CMP.fq, period: CMP.period, ranges: CMP.ranges,
+      from: CMP.from || null, to: CMP.to || null };
+    try { await apiSend('/api/compare/plans', 'POST', body); cmpLoadPlans(); toast('方案已保存'); }
+    catch (e) { toast((e && e.message) || '保存失败', true); }
+  }
+  function cmpCsv() {
+    const d = CMP.data;
+    if (!d) return;
+    const rows = [['axis'].concat((d.series || []).flatMap(s =>
+      [`${s.name || s.code} 日期`, `${s.name || s.code} 归一化收盘`, `${s.name || s.code} 量能`]))];
+    (d.axis || []).forEach((a, i) => rows.push([a].concat((d.series || []).flatMap(s =>
+      [(s.dates || [])[i] || '', (s.close_idx || [])[i] ?? '', (s.vol || [])[i] ?? '']))));
+    const text = '\ufeff' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = '多股比对.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function cmpOpen() {
+    if (CMP.codes.length < 2) { toast('至少选择 2 只股票', true); return; }
+    const mask = $('#cmpMask');
+    mask.classList.add('show');
+    ['cmpMode', 'cmpVol', 'cmpPeriod', 'cmpFq'].forEach((id, i) => {
+      const el = $('#' + id);
+      if (el) el.value = [CMP.mode, CMP.vol, CMP.period, CMP.fq][i];
+    });
+    cmpLoad();
+  }
+  function cmpClose() {
+    const mask = $('#cmpMask');
+    if (mask) mask.classList.remove('show');
+    if (CMP.inst) { try { CMP.inst.resize(); } catch (e) {} }
+  }
+  (function bindCmpUI() {
+    const go = $('#cmpGo'), clear = $('#cmpClear');
+    if (go) go.addEventListener('click', cmpOpen);
+    if (clear) clear.addEventListener('click', () => {
+      CMP.codes = []; CMP.names = {}; CMP.ranges = {}; CMP.pair = null;
+      $$('input[data-cmp]').forEach(cb => { cb.checked = false; });
+      cmpBarUpdate();
+    });
+    if ($('#cmpClose')) $('#cmpClose').addEventListener('click', cmpClose);
+    if ($('#cmpApply')) $('#cmpApply').addEventListener('click', cmpApplyRanges);
+    if ($('#cmpPng')) $('#cmpPng').addEventListener('click', () => {
+      if (!CMP.inst) return;
+      const a = document.createElement('a');
+      a.href = CMP.inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: cmpCss('--panel', '#151b26') });
+      a.download = '多股比对.png'; a.click();
+    });
+    if ($('#cmpCsv')) $('#cmpCsv').addEventListener('click', cmpCsv);
+    if ($('#cmpSave')) $('#cmpSave').addEventListener('click', cmpSavePlan);
+    [['cmpMode', 'mode'], ['cmpVol', 'vol'], ['cmpPeriod', 'period'], ['cmpFq', 'fq']]
+      .forEach(([id, key]) => {
+        const el = $('#' + id);
+        if (el) el.addEventListener('change', () => {
+          CMP[key] = el.value; CMP.pair = null; cmpLoad();
+        });
+      });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('#cmpMask') && $('#cmpMask').classList.contains('show')) cmpClose();
+    });
+    window.addEventListener('resize', () => {
+      if (CMP.inst && $('#cmpMask') && $('#cmpMask').classList.contains('show')) CMP.inst.resize();
+    });
+  })();
+
   function renderSignalTable() {
     // 只列出当前信号里真实出现过的细分态，避免一排点了没结果的死按钮
     const presentSubs = SUB_ORDER.filter(x => S.signals.some(s => s.sub === x));
@@ -5669,7 +6119,7 @@
           + `占现价 ${pct(sd)}：${sd < 0 ? '已跌破止损位，按纪律应离场' : '现价再跌 ' + Math.abs(sd).toFixed(2) + '% 即触发止损'}`;
       return `
       <tr data-code="${s.code}" data-date="${s.date}" class="${s.code === S.focusCode ? 'selected' : ''}">
-        <td class="num">${s.code}</td>
+        <td class="num">${cmpPick(s.code, s.name)}${s.code}</td>
         <td>${s.name}${boardTag(s.code)}${s.n_sig > 1 ? `<span class="sigcnt" title="历史共触发 ${s.n_sig} 次：${(s.sig_dates || []).join(' / ')}">×${s.n_sig}</span>` : ''}</td>
         <td>${s.type === 'buy' ? '<span class="tag-buy">买点</span>' : '<span class="tag-sell">卖点</span>'}</td>
         <td>${badge(s.stage, s.sub)}</td>
@@ -5689,6 +6139,7 @@
       S.focusCode = tr.dataset.code; S.focusPin = false; renderFocusTab(true); markSelected('#signalTable', tr.dataset.code);
     }));
     bindHoldCells('#signalTable');
+    bindCmpPicks('#signalTable');
     paintFocusSort();
   }
 
@@ -9868,7 +10319,7 @@
       showMoveDetail(rows[0]);
     }
     $('#mvTable').innerHTML = rows.map(r => `<tr data-code="${r.code}" class="${r.code === MVS.code ? 'selected' : ''}">
-      <td class="num">${r.code}</td><td>${r.name}${boardTag(r.code)}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
+      <td class="num">${cmpPick(r.code, r.name)}${r.code}</td><td>${r.name}${boardTag(r.code)}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
       <td class="num">${fmt(r.price)}</td>
       <td class="num ${upDown(r.chg)}">${pct(r.chg)}</td>
       <td class="num" style="color:${(r.vol_ratio || 0) >= 3 ? 'var(--up)' : 'var(--text)'};font-weight:600">${fmt(r.vol_ratio)}</td>
@@ -9881,6 +10332,7 @@
       <td>${holdCell(r.code, r.name, r.price)}</td>
     </tr>`).join('');
     bindHoldCells('#mvTable');
+    bindCmpPicks('#mvTable');
     fitListHeights();
     $$('#mvTable tr[data-code]').forEach(tr => tr.onclick = e => {
       if (e.target.dataset.sector) { openSectorMembers(e.target.dataset.sector); return; }

@@ -28,7 +28,7 @@ import time as _time
 from datetime import datetime
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -304,6 +304,89 @@ def focus_limit_set(request: Request, body: FocusLimitIn):
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     return {"code": 0, "data": focus_config.describe(request), "meta": _meta()}
+
+
+# ---------------------------------------------------------------- 多股比对
+@app.get("/api/compare")
+def compare_api(request: Request, response: Response, codes: str = "",
+                mode: str = "absolute", ranges: str = "", fq: str = "qfq",
+                period: str = "day", vol: str = "ma20",
+                from_date: str | None = Query(None, alias="from"),
+                to_date: str | None = Query(None, alias="to")):
+    """多股比对（只读）：统一时间轴或相对交易日对齐，归一化走势 + 量能 + 相似对。
+
+    复用 _chart_data 的图表缓存；缓存缺失会现场抓 K 线并落盘，与个股详情页同源同口径。
+    比对结果不落盘，避免缓存住旧行情。算法在 engines/compare.py（纯函数、零依赖）。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from engines.compare import CompareParamError, compare, validate_params
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        try:
+            rng = json.loads(ranges) if ranges else {}
+        except (ValueError, TypeError) as e:
+            raise ValueError("ranges 不是合法的 JSON 对象") from e
+        if not isinstance(rng, dict):
+            raise ValueError("ranges 必须是按股票代码索引的对象")
+        parsed = validate_params(codes, mode, vol, fq, period, rng,
+                                 from_date, to_date)
+    except (ValueError, CompareParamError) as e:
+        raise HTTPException(400, str(e)) from e
+    codes_l, mode, vol, fq, period, rng, frm, to = parsed
+
+    def one(code):
+        try:
+            if period != "day":
+                from engines.periods import build as build_period
+                return code, build_period(code, period,
+                                          name=_resolve_name(code) or code, fq=fq)
+            return code, _chart_data(code, fq=fq)
+        except Exception:
+            return code, None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        charts = {c: d for c, d in ex.map(one, codes_l) if d}
+    warnings = [f"{c} 暂无可用K线数据" for c in codes_l if not charts.get(c)]
+    if len(charts) < 2:
+        raise HTTPException(404, "所选股票暂无可用K线数据，无法比对")
+    try:
+        result = compare(charts, codes_l, mode, rng, vol, frm, to,
+                         fq=fq, period=period, warnings=warnings)
+    except CompareParamError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"code": 0, "data": result, "meta": _meta()}
+
+
+@app.get("/api/compare/plans")
+def compare_plans_get(request: Request, response: Response):
+    import compare_plans
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return {"code": 0, "data": compare_plans.list_plans(request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+
+
+@app.post("/api/compare/plans")
+def compare_plans_save(request: Request, body: dict = Body(...)):
+    """只保存展示参数（codes/模式/区间/口径），按 owner 隔离。"""
+    import compare_plans
+    try:
+        return {"code": 0, "data": compare_plans.save_plan(body, request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/compare/plans/{pid}")
+def compare_plans_delete(pid: str, request: Request):
+    import compare_plans
+    try:
+        return {"code": 0, "data": compare_plans.delete_plan(pid, request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
 
 
 def _watchlist_view() -> list[dict]:
