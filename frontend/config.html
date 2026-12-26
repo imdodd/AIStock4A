@@ -39,7 +39,7 @@ body{margin:0;background:var(--bg);color:var(--txt);
                    radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent);}
 .wrap{max-width:960px;margin:0 auto;padding:18px 20px 30px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-header a[hidden]{display:none}
+[hidden]{display:none!important}
 h1{font-size:18px;margin:0;letter-spacing:.4px;font-weight:650}
 h1 span{color:var(--violet)}
 .badge{font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
@@ -132,8 +132,8 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
   <span class="badge">实例 <span id="inst">—</span></span>
   <span class="grow"></span>
-  <a href="/static/jobs.html" data-admin-only="1"><button>调度管理</button></a>
-  <a href="/static/ops.html" data-admin-only="1"><button style="margin-left:6px">运行监控</button></a>
+  <a href="/static/jobs.html" data-admin-only="1" hidden><button>调度管理</button></a>
+  <a href="/static/ops.html" data-admin-only="1" hidden><button style="margin-left:6px">运行监控</button></a>
   <a href="/"><button style="margin-left:6px">返回主界面</button></a>
 </header>
 
@@ -168,7 +168,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <div class="msg" id="pMsg"></div>
 </section>
 
-<form id="form" autocomplete="off">
+<form id="form" autocomplete="off" hidden>
   <section class="card">
     <h2>AI 解读（OpenAI 兼容接口）</h2>
     <p class="desc">用于盘后批量解读与页内追问。不填也能跑，会自动退到本地规则归因。</p>
@@ -325,14 +325,14 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 </form>
 
-<div class="safe" id="adminDoc">
+<div class="safe" id="adminDoc" hidden>
   <b>安全须知</b>：密钥只写入本机 <code>backend/data/.secrets/*.json</code>（已被 .gitignore 排除），
   本页面与所有接口<b>永不回显明文</b>，只显示掩码；全局配置仅超级管理员可操作，
   个人密钥按账号隔离，且只提供 POST 端点。<b>不要把密钥贴进聊天、截图或提交记录</b>；一旦泄露请立即到服务商后台轮换。
   服务默认只监听 127.0.0.1，请勿把 <code>HOST</code> 改成 <code>0.0.0.0</code> 直接暴露公网。
 </div>
 
-<footer id="adminFoot">
+<footer id="adminFoot" hidden>
   配置页是静态文件，走已有 <code>/static</code> 挂载；配置接口为
   <code>POST /api/config/state</code> · <code>POST /api/config/save</code> ·
   <code>POST /api/config/test</code>，另有一个只读的 <code>GET /api/ui/theme</code> 给主页面同步风格，
@@ -730,6 +730,8 @@ function withLogin(fn) {
 $('pSaveBtn').addEventListener('click', withLogin(savePersonal));
 $('pTestBtn').addEventListener('click', withLogin(testPersonal));
 
+// 白名单式：管理员专属内容在 HTML 里默认 hidden，异步确认服务端角色后才显示。
+// 这样普通用户从第一帧起就看不到，JS 慢/失败也不会短暂暴露管理员界面。
 function applyRole() {
   const admin = !!(window.AStockAuth && AStockAuth.isAdmin());
   $('form').hidden = !admin;
