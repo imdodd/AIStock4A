@@ -4,6 +4,8 @@
 如果盘中跑过一次刷新，当日「盘中价」会写进 raw/klines.json 与
 snapshot/charts/{code}.json；盘后看到日期已最新就直接跳过，盘中价永久留下，
 表现为前复权末根收盘偏高、与不复权末根不重合（不复权缓存多为盘后单独抓的定稿价）。
+行业下钻现场生成的成分股只写 charts/ 缓存、不进 klines.json，同样会残留盘中价，
+因此核对范围必须覆盖 charts/ 全部 qfq 主缓存，而不只是 raw 里的代码。
 
 本 job 用腾讯批量行情 qt.gtimg.cn 一次拿当日定稿收盘价（每批 60 只、零 K 线
 请求、不走东财出口），核对末根并修正：
@@ -90,6 +92,29 @@ def stock_codes(store: dict, only: set[str] | None = None) -> list[str]:
             continue
         out.append(c)
     return sorted(out)
+
+
+def chart_cache_codes(only: set[str] | None = None) -> list[str]:
+    """charts/ 下所有 qfq 主缓存代码。
+
+    行业下钻点到的成分股由 _build_chart 现场抓 K 线后只写 charts/ 缓存，
+    不进 raw/klines.json；这类缓存同样会在盘后留下盘中价，必须一并核对。
+    """
+    if not os.path.isdir(CHARTS):
+        return []
+    out = []
+    for fn in sorted(os.listdir(CHARTS)):
+        if not fn.endswith(".json") or fn.startswith("_"):
+            continue
+        code = fn[:-5]
+        if code.endswith(("_bfq", "_hfq")):
+            continue
+        if str(code).startswith(("pt", "sh000", "sz399")):
+            continue
+        if only and code not in only:
+            continue
+        out.append(code)
+    return out
 
 
 def fetch_quotes(codes: list[str], date: str | None) -> dict:
@@ -217,19 +242,49 @@ def fix_raw(store: dict, quotes: dict, date: str, codes: set[str]) -> int:
     return n
 
 
-def rebuild_chart(store: dict, code: str, bench: dict) -> bool:
-    """用修好的原始 K 线整段重算 qfq 图表缓存（与 build_snapshot.process 同口径）。"""
+def rebuild_chart(store: dict, code: str, bench: dict,
+                  quotes: dict | None = None, date: str | None = None) -> bool:
+    """整段重算 qfq 图表缓存（与 build_snapshot.process / _build_chart 同口径）。
+
+    raw/klines.json 里没有该标的时（行业下钻现场生成、只写 charts/ 缓存），
+    用行情接口现场补完整 qfq 日 K 再算——缓存自身只保留 series 尾部 250 根，
+    不足以重算 250 日均线，不能拿缓存 bars 反解来算，否则 compute_series 返回空。
+    """
     rows = normalize_nodes(nodes_of(store, code))
+    p = os.path.join(CHARTS, code + ".json")
+    name = code
+    if len(rows) < 60:
+        try:
+            from datasource.base import clean_fq_bars
+            from datasource.tencent import TencentSource
+            src = TencentSource()
+            bars, qsrc = clean_fq_bars(code, 420, src.fetch_kline, fq="qfq", verbose=True)
+            if not bars or qsrc == "unclean":
+                return False
+            rows = normalize_nodes(bars)
+            time.sleep(0.05)   # 少量补抓，避免集中打行情接口
+        except Exception as e:                                   # noqa: BLE001
+            log(f"  [warn] {code} 现场取 K 线失败：{type(e).__name__}: {e}")
+            return False
+    # 无论 K 线来自 raw 还是现场补抓，末根收盘一律以批量行情的定稿价为准
+    q = (quotes or {}).get(code) or {}
+    real = q.get("close") if date else None
+    if real and rows:
+        last = dict(rows[-1])
+        last["close"] = real
+        if last["low"] <= 0 or last["low"] > real:
+            last["low"] = min(last["low"], real) if last["low"] > 0 else real
+        if last["high"] <= 0 or last["high"] < real:
+            last["high"] = max(last["high"], real)
+        rows[-1] = last
     if len(rows) < 60:
         return False
     series = compute_series(rows, bench, keep=len(rows))
     if not series:
         return False
     pivots, sigs = scan(rows, series)
-    name = code
-    p = os.path.join(CHARTS, code + ".json")
     try:
-        name = (json.load(open(p, encoding="utf-8")) or {}).get("name") or code
+        name = (json.load(open(p, encoding="utf-8")) or {}).get("name") or name
     except Exception:
         pass
     d = chart_payload(code, name, rows, series, pivots, sigs)
@@ -302,8 +357,12 @@ def main(argv=None) -> int:
         log("[error] 无法确定最新交易日，跳过复核")
         return 1
     codes = stock_codes(store, only)
-    log(f"末根收盘价复核 · 交易日 {date} · 待核对 {len(codes)} 只")
-    quotes = fetch_quotes(codes, date)
+    cached = chart_cache_codes(only)
+    quote_codes = sorted(set(codes) | set(cached))
+    only_chart = len(set(cached) - set(codes))
+    log(f"末根收盘价复核 · 交易日 {date} · raw {len(codes)} 只 · 图表缓存 {len(cached)} 只"
+        f"（仅缓存 {only_chart} 只）· 待核对 {len(quote_codes)} 只")
+    quotes = fetch_quotes(quote_codes, date)
     log(f"批量行情取回 {len(quotes)} 只当日定稿收盘价")
 
     a = raw_deviations(store, quotes, date, only)
@@ -331,7 +390,7 @@ def main(argv=None) -> int:
     bench = {r["date"]: r["close"] for r in normalize_nodes(nodes_of(store, "sh000300"))}
     ok = fail = 0
     for code in merged:
-        if rebuild_chart(store, code, bench):
+        if rebuild_chart(store, code, bench, quotes, date):
             ok += 1
         else:
             fail += 1
