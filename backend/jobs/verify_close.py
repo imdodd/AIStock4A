@@ -242,6 +242,50 @@ def fix_raw(store: dict, quotes: dict, date: str, codes: set[str]) -> int:
     return n
 
 
+def patch_chart_last(code: str, q: dict, date: str) -> bool:
+    """兜底：现场拿不到完整日 K 时，用批量行情的当日定稿 OHLC 就地修末根。
+
+    少数标的（多为 ETF）批量行情有报价、K 线接口却无数据，Tushare 也覆盖不到，
+    无法整段重算 ma/pivots；此时只修末根 OHLC 与 last.close。series 尾部均线
+    的末点偏差极小（一根 / 30~250），这类缓存本就是行业下钻的临时产物，
+    优先保证收盘价不残留盘中价。
+    """
+    p = os.path.join(CHARTS, code + ".json")
+    try:
+        d = json.load(open(p, encoding="utf-8")) or {}
+    except Exception:
+        return False
+    dates, bars = d.get("dates") or [], d.get("bars") or []
+    try:
+        real = float(q.get("close") or 0)
+    except (TypeError, ValueError):
+        return False
+    if not dates or not bars or dates[-1] != date or real <= 0:
+        return False
+    b = list(bars[-1])
+    if len(b) < 4:
+        return False
+    prec = 3 if real < 10 else 2
+    try:
+        op = float(q.get("open") if q.get("open") is not None else b[0])
+        lo = float(q.get("low") if q.get("low") is not None else b[2])
+        hi = float(q.get("high") if q.get("high") is not None else b[3])
+    except (TypeError, ValueError):
+        return False
+    lo = min(lo, real, op) if lo > 0 else min(real, op)
+    hi = max(hi, real, op) if hi > 0 else max(real, op)
+    bars[-1] = [round(op, prec), round(real, prec), round(lo, prec), round(hi, prec)]
+    d["bars"] = bars
+    last = d.get("last") or {}
+    last["close"] = real
+    d["last"] = last
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, p)
+    return True
+
+
 def rebuild_chart(store: dict, code: str, bench: dict,
                   quotes: dict | None = None, date: str | None = None) -> bool:
     """整段重算 qfq 图表缓存（与 build_snapshot.process / _build_chart 同口径）。
@@ -259,12 +303,17 @@ def rebuild_chart(store: dict, code: str, bench: dict,
             from datasource.tencent import TencentSource
             src = TencentSource()
             bars, qsrc = clean_fq_bars(code, 420, src.fetch_kline, fq="qfq", verbose=True)
-            if not bars or qsrc == "unclean":
-                return False
-            rows = normalize_nodes(bars)
-            time.sleep(0.05)   # 少量补抓，避免集中打行情接口
+            if bars and qsrc != "unclean":
+                rows = normalize_nodes(bars)
+                time.sleep(0.05)   # 少量补抓，避免集中打行情接口
         except Exception as e:                                   # noqa: BLE001
             log(f"  [warn] {code} 现场取 K 线失败：{type(e).__name__}: {e}")
+        if len(rows) < 60:
+            q0 = (quotes or {}).get(code) or {}
+            if date and patch_chart_last(code, q0, date):
+                log(f"  [warn] {code} 现场取 K 线不可用，已用当日定稿 OHLC 就地修正末根（不整段重算）")
+                return True
+            log(f"  [warn] {code} 现场取 K 线不可用，且无当日定稿行情可就地修正")
             return False
     # 无论 K 线来自 raw 还是现场补抓，末根收盘一律以批量行情的定稿价为准
     q = (quotes or {}).get(code) or {}
