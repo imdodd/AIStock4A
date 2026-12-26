@@ -201,12 +201,17 @@ const API_BASE = (() => {
   return '';
 })();
 const authHeaders = () => (window.AStockAuth && AStockAuth.authHeaders) ? AStockAuth.authHeaders() : {};
-async function post(path, body) {
+async function post(path, body, retried) {
   const r = await fetch(API_BASE + path, {
     method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, authHeaders()),
     body: JSON.stringify(body || {})
   });
   let d = {}; try { d = await r.json(); } catch (e) {}
+  // access token 过期时后端返回 401：先续期再重试一次，避免带着失效票据
+  // 落到 owner=default（超管的个人数据域），页面显示别人的收件邮箱。
+  if (r.status === 401 && !retried && window.AStockAuth && AStockAuth.refresh && AStockAuth.isLogin()) {
+    try { await AStockAuth.refresh(); return post(path, body, true); } catch (e) { /* 落到下方报错 */ }
+  }
   if (!r.ok) throw new Error(d.detail || d.message || ('HTTP ' + r.status));
   return d;
 }

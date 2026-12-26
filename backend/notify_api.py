@@ -7,8 +7,8 @@ from datetime import datetime
 from fastapi import APIRouter, Body, HTTPException, Request
 
 import mailer
-from admin_guard import is_admin, require_admin
-from auth import current_owner
+from admin_guard import auth_mode, is_admin, require_admin
+from auth import current_owner, current_user
 
 router = APIRouter(prefix="/api/notify", tags=["notify"])
 
@@ -24,6 +24,19 @@ def _now() -> str:
 
 def _check_admin(request: Request) -> None:
     require_admin(request, "邮箱服务配置仅超级管理员可操作")
+
+
+def _require_login(request: Request | None) -> None:
+    """个人订阅数据：多用户模式必须有效登录，匿名不得落到 owner=default。
+
+    超管的 owner 固定为 default，宽松档下若允许匿名读写 /api/notify/profile*，
+    等于把超管的收件邮箱与推送开关暴露给所有人并被改写。单机模式无登录概念，放行。
+    """
+    if auth_mode(request) != "multi":
+        return
+    user = getattr(getattr(request, "state", None), "user", None) if request else None
+    if not user:
+        raise HTTPException(401, "请先登录后再管理个人推送设置")
 
 
 def _row(owner: str) -> dict:
@@ -132,11 +145,13 @@ def smtp_test(payload: dict = Body(...), request: Request = None) -> dict:
 # ---------------------------------------------------------------- 个人信息（按 owner 隔离）
 @router.post("/profile")
 def get_profile(request: Request) -> dict:
+    _require_login(request)
     return {"code": 0, "data": view_profile(current_owner.get() or "default", is_admin(request))}
 
 
 @router.post("/profile/save")
 def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
+    _require_login(request)
     owner = current_owner.get() or "default"
     cur = _row(owner)
     email = str(payload.get("email") or "").strip()
@@ -176,6 +191,7 @@ def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
 @router.post("/test")
 def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
     """测试邮箱或 Webhook；发送成功即自动开启该通道。"""
+    _require_login(request)
     owner = current_owner.get() or "default"
     cur = _row(owner)
     kind = str(payload.get("channel") or "email")

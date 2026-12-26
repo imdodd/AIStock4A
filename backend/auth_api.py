@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # 未登录也允许的路由：登录本身、健康检查、静态页、运维快照、文档。
 _PUBLIC_EXACT = {
-    "/api/auth/login", "/api/auth/register", "/api/auth/mode",
+    "/api/auth/login", "/api/auth/register", "/api/auth/mode", "/api/auth/refresh",
     "/api/health", "/api/upstream/status", "/",
     "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
 }
@@ -310,6 +310,12 @@ def install(app: FastAPI, cfg: AuthConfig | None = None,
                 must_auth = True
             if must_auth:
                 return JSONResponse({"detail": "未登录或凭据已失效，请先登录"},
+                                    status_code=401)
+            # 带了 token 但解析失败（过期/被吊销/签名无效）时，绝不能静默降级成
+            # 匿名 owner=default —— 该 owner 恰好是超管的个人数据域，会导致串号。
+            # 公开路径（登录/续期等）不受影响，否则 refresh 自己会被 401 挡住。
+            if token and not user and path.startswith("/api/") and not _is_public(path):
+                return JSONResponse({"detail": "登录凭据已失效，请重新登录或续期"},
                                     status_code=401)
             return await call_next(request)
         finally:
