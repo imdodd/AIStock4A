@@ -234,6 +234,7 @@ html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);
 .m-news:last-child{border-bottom:0}
 .m-news small{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}
 .m-menu{display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid var(--tdline);font-size:13px}
+.m-menu[hidden]{display:none!important}
 .m-menu:last-child{border-bottom:0}
 .m-menu small{display:block;color:var(--muted);font-size:11px}
 .m-menu .m-gh{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:12px;
@@ -1275,7 +1276,7 @@ async function renderMore(){
   const u = window.AStockAuth ? AStockAuth.user() : null;
   const single = !!(window.AStockAuth && window.AStockAuth.isSingle && window.AStockAuth.isSingle());
   host.innerHTML = '<div class="m-card"><h3>功能入口</h3><div class="m-menu"><div>持仓 <small>' + (single ? '收益与追踪' : '需登录 · 收益与追踪') + '</small></div><button data-more="holdings">进入 ›</button></div>'
-    + '<div class="m-menu"><div>擒龙 <small>明日关注与阶段池</small></div><button data-more="dragon">进入 ›</button></div>'
+    + '<div class="m-menu" hidden><div>擒龙 <small>明日关注与阶段池</small></div><button data-more="dragon">进入 ›</button></div>' // 暂隐藏：后续开发完成删掉 hidden 即可恢复
     + '<div class="m-menu"><div>消息 <small>个股与公告资讯</small></div><button data-more="news">进入 ›</button></div>'
     + '<div class="m-menu"><div>个人信息 <small>邮箱推送设置</small></div><button data-more="profile">进入 ›</button></div></div>'
     + '<div class="m-card"><h3>显示与切换</h3>'
