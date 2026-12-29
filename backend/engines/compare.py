@@ -371,7 +371,7 @@ def dtw_distance(a, b, band_ratio=0.10, warp_penalty=0.02):
     return prev[lb] / prev_len[lb], prev_warp[lb] / prev_len[lb]
 
 
-def best_lag(a, b, max_lag=MAX_LAG):
+def best_lag(a, b, max_lag=MAX_LAG, min_valid=MIN_VALID):
     """互相关取峰。返回 (lag, corr)：lag>0 表示 b 领先 a |lag| 个交易日。
 
     做法是把 a 向前平移 lag 后与 b 对齐求皮尔逊：
@@ -380,10 +380,10 @@ def best_lag(a, b, max_lag=MAX_LAG):
     n = len(a)
     best, best_r = 0, pearson(a, b)
     usable = sum(1 for x, y in zip(a, b) if x is not None and y is not None)
-    if usable < MIN_VALID:
+    if usable < min_valid:
         return 0, best_r
     for lag in range(1, max_lag + 1):
-        if n - lag < MIN_VALID:
+        if n - lag < min_valid:
             break
         for L in (lag, -lag):
             aa = a[lag:] + [None] * lag if L > 0 else [None] * lag + a[:n - lag]
@@ -393,10 +393,10 @@ def best_lag(a, b, max_lag=MAX_LAG):
     return best, best_r
 
 
-def _shape_similarity(a, b):
+def _shape_similarity(a, b, min_valid=MIN_VALID):
     za, ia = _zscore(a)
     zb, ib = _zscore(b)
-    if len(za) < MIN_VALID or len(zb) < MIN_VALID:
+    if len(za) < min_valid or len(zb) < min_valid:
         return None, 0.0
     dist, warp = dtw_distance(za, zb)
     if dist is None:
@@ -405,20 +405,21 @@ def _shape_similarity(a, b):
 
 
 def pair_similarity(a_close, b_close, va=None, vb=None, vol="ma20",
-                    a_code="", b_code="", valid=0) -> dict:
+                    a_code="", b_code="", valid=0, min_valid=MIN_VALID) -> dict:
     """一对序列的融合打分，人工比对与相似曲线扫描共用唯一口径。
 
     分项全部返回：形状 DTW / 同向 Pearson / 量能 Pearson / 领先滞后一致性。
     样本不足返回 score=None 与 reason，不硬凑分数。
+    min_valid 默认 30；相似曲线的 20 日短窗口按实际有效点下调，其余口径不变。
     """
-    shape, warp = _shape_similarity(a_close, b_close)
+    shape, warp = _shape_similarity(a_close, b_close, min_valid)
     trend = pearson(a_close, b_close)
     va, vb = list(va or []), list(vb or [])
     if vol == "ma20":
         va = [math.log1p(v) if v is not None and v > 0 else None for v in va]
         vb = [math.log1p(v) if v is not None and v > 0 else None for v in vb]
     vol_r = pearson(va, vb)
-    lag, lag_r = best_lag(a_close, b_close)
+    lag, lag_r = best_lag(a_close, b_close, min_valid=min_valid)
     common = {
         "a": a_code, "b": b_code, "pearson": round(trend, 4),
         "vol_pearson": round(vol_r, 4), "lag": lag,
@@ -435,8 +436,8 @@ def pair_similarity(a_close, b_close, va=None, vb=None, vol="ma20",
             "shape": round(shape, 4)}
 
 
-def similarity_matrix(aligned: dict, vol="ma20") -> list[dict]:
-    """两两相似对，按融合分降序。"""
+def similarity_matrix(aligned: dict, vol="ma20", min_valid=MIN_VALID) -> list[dict]:
+    """两两相似对，按融合分降序。短区间由调用方下调 min_valid。"""
     ss = aligned["series"]
     out = []
     for i in range(len(ss)):
@@ -445,7 +446,7 @@ def similarity_matrix(aligned: dict, vol="ma20") -> list[dict]:
             out.append(pair_similarity(
                 a["close_idx"], b["close_idx"], a["vol"], b["vol"], vol=vol,
                 a_code=a["code"], b_code=b["code"],
-                valid=min(a["valid"], b["valid"])))
+                valid=min(a["valid"], b["valid"]), min_valid=min_valid))
     out.sort(key=lambda x: (x["score"] is not None, x["score"] or 0), reverse=True)
     return out
 
@@ -457,9 +458,12 @@ def compare(charts: dict, codes: list[str], mode="absolute", ranges=None,
         codes, mode, vol, meta.get("fq", "qfq"), meta.get("period", "day"),
         ranges, from_date, to_date, meta.get("window", DEFAULT_WINDOW))
     aligned = align(charts, codes, mode, ranges, vol, from_date, to_date, window)
+    # 自定义短区间（如相似曲线 20 日回看打开的 K 线抽屉）同样要有相似对分数；
+    # 正常 60/120/250 日窗口仍是 30 点门槛，样本极短的个股照样判「样本不足」。
+    min_valid = min(MIN_VALID, len(aligned["axis"]))
     return {
         "mode": mode, "axis": aligned["axis"], "series": aligned["series"],
-        "similarity": similarity_matrix(aligned, vol),
+        "similarity": similarity_matrix(aligned, vol, min_valid),
         "meta": {
             "fq": fq, "period": period, "vol": vol, "mode": mode,
             "max_codes": MAX_CODES, "max_points": MAX_POINTS,

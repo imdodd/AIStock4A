@@ -323,6 +323,12 @@ def main(argv=None) -> int:
         run([sys.executable, "-m", "jobs.build_similar_curves"], fh,
             "⑫ 相似曲线分组（当天异动池）")
 
+    # ⑬ 公开静态页：只读取现成落盘结果归档/渲染到待发布区；
+    #    日快照当天公开，股票永久页由 T+1 16:10 的 site_publish 任务发布（只含 T-1 及更早）。
+    #    失败只记日志，不影响 EOD 主流程与退出码。
+    run([sys.executable, "-m", "jobs.build_static_site"], fh,
+        "⑬ 公开静态页（归档 + 待发布区）")
+
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()
     return 0 if fetch_ok else 1

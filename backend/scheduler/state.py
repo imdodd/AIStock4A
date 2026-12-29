@@ -20,6 +20,48 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _pid_alive(pid: Any) -> bool:
+    """同机 PID 是否仍是本服务的存活进程。
+
+    多 worker 部署下，``job_runs.pid`` 可能是另一个 worker 的 PID；直接比较
+    ``pid <> os.getpid()`` 会把正在执行的任务误判成上个进程的孤儿。这里改为
+    检查该 PID 是否还活着，并顺带排除 PID 复用到非本服务进程的情况。
+
+    Windows 上不能用 ``os.kill(pid, 0)``（会走 TerminateProcess 杀掉进程），
+    本地开发改用 OpenProcess + GetExitCodeProcess 查询。
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # 进程存在但不属于当前用户，继续做 cmdline 校验
+    except OSError:
+        return False
+    # 排除 PID 复用：旧 PID 被非本服务进程占用时应视为孤儿
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            cmdline = f.read().decode("utf-8", "replace")
+    except OSError:
+        return True
+    if cmdline and "multiprocessing" not in cmdline and "uvicorn" not in cmdline:
+        return False
+    return True
+
+
 class JobState:
     def __init__(self, repo):
         # repo 需提供 connection / cfg.owner（SqliteRepository）。
@@ -125,33 +167,35 @@ class JobState:
             return cur.rowcount > 0
 
     def reclaim_orphans(self) -> list[dict]:
-        """回收上个进程遗留的 running 占位，返回被回收的行。
+        """回收已终止进程遗留的 running 占位，返回被回收的行。
 
         进程重启（含被手动重启、崩溃、任务管理器结束）时，正在跑的任务
         来不及走 ``finish``，数据库里就留下一条 ``status='running'``。
         这条行会让后续所有 ``try_start`` 都返回 False —— 当天该任务既不会
         正常触发、也不会被追补，前端还一直显示「运行中」，且毫无告警。
 
-        判据用 pid 而不是时间：EOD 的成分股分析单次就可能跑 40 分钟以上，
-        按超时猜会把真在跑的任务误杀；pid 不是当前进程则一定不是我在跑。
-        服务为单进程部署（nssm 未开 --reload），pid 复用也只会指向另一个
-        不会去 finish 这行的进程，回收依然安全。
+        判据用 pid 存活而不是时间：EOD 的成分股分析单次就可能跑 40 分钟以上，
+        按超时猜会把真在跑的任务误杀。服务支持同机多 worker（uvicorn
+        ``--workers``），每个 worker 都会启动一份 Scheduler，因此「pid 不等于
+        我」不再等价于「进程已死」；只有 pid 不存在或已被非本服务进程复用时
+        才判定为孤儿，避免新启动的 worker 误回收其他 worker 正在跑的占位。
         """
-        me = os.getpid()
-        where = ("owner=? AND status='running' AND (pid IS NULL OR pid<>?)")
         with self._lock:
             rows = self.conn.execute(
-                f"SELECT job_type, trade_date, started_at, pid FROM job_runs WHERE {where}",
-                (self.owner, me)).fetchall()
-            if not rows:
+                "SELECT job_type, trade_date, started_at, pid FROM job_runs "
+                "WHERE owner=? AND status='running'", (self.owner,)).fetchall()
+            orphans = [r for r in rows
+                       if r["pid"] is None or not _pid_alive(r["pid"])]
+            if not orphans:
                 return []
-            self.conn.execute(
-                f"UPDATE job_runs SET status='error', finished_at=?, detail=? WHERE {where}",
-                (_now(),
-                 dumps({"error": "进程重启中断，已回收孤儿占位",
-                        "reason": "orphan_running_reclaimed"}),
-                 self.owner, me))
-        return [dict(r) for r in rows]
+            detail = dumps({"error": "进程重启中断，已回收孤儿占位",
+                            "reason": "orphan_running_reclaimed"})
+            for r in orphans:
+                self.conn.execute(
+                    "UPDATE job_runs SET status='error', finished_at=?, detail=? "
+                    "WHERE owner=? AND job_type=? AND trade_date=?",
+                    (_now(), detail, self.owner, r["job_type"], r["trade_date"]))
+        return [dict(r) for r in orphans]
 
     def finish(self, job_type: str, trade_date: str, status: str,
                detail: Any = None) -> None:

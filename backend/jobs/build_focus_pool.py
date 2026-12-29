@@ -267,6 +267,7 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
 
     names = {x["code"]: x["name"] for x in items}
     sig_idx: dict[str, dict[str, dict]] = {}
+    last_idx: dict[str, dict] = {}     # 与 charts/<code>.json 的 last 完全同源
     CHARTS.mkdir(parents=True, exist_ok=True)
     for code, rows in bars.items():
         if not rows or len(rows) < 270:
@@ -277,17 +278,18 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
                 continue
             pivots, sigs = scan(rows, series)
             sig_idx[code] = {s["date"]: s for s in sigs}
+            # 腾讯 qfq 在除权切换日会返回「前段旧因子 + 后段新因子」的拼接数据，
+            # 检出断层就跳过本次图表覆盖与阶段回填，交给 jobs/rebuild_chart_fq 重建。
+            from engines.chart import fq_break_date as _fq_break
+            if _fq_break([r["date"] for r in rows],
+                         [[r.get("open"), r.get("close"), r.get("low"), r.get("high")]
+                          for r in rows], code=code):
+                log(f"  [warn] {code} 上游复权断层，跳过图表覆盖与阶段回填")
+                continue
+            d = chart_payload(code, names.get(code) or code, rows, series, pivots, sigs)
+            if d.get("last"):
+                last_idx[code] = d["last"]
             if _need_chart(code, as_of):
-                # 腾讯 qfq 在除权切换日会返回「前段旧因子 + 后段新因子」的拼接数据，
-                # 若直接写回会把刚修好的缓存重新弄脏。检出断层就跳过本次写入，
-                # 交给 jobs/rebuild_chart_fq 用 Tushare 同源数据重建。
-                from engines.chart import fq_break_date as _fq_break
-                if _fq_break([r["date"] for r in rows],
-                             [[r.get("open"), r.get("close"), r.get("low"), r.get("high")]
-                              for r in rows], code=code):
-                    log(f"  [warn] {code} 上游复权断层，跳过图表覆盖")
-                    continue
-                d = chart_payload(code, names.get(code) or code, rows, series, pivots, sigs)
                 tmp = CHARTS / f"{code}.json.tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
                     json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
@@ -298,11 +300,21 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
     filled = 0
     for it in items:
         s = (sig_idx.get(it["code"]) or {}).get(it["date"])
-        if not s:
+        last = last_idx.get(it["code"])
+        if not s and not last:
             continue
-        for k in ("price", "vol_ratio", "quality", "grade", "stop", "pivot", "status"):
-            if s.get(k) is not None:
-                it[k] = s[k]
+        if s:
+            for k in ("price", "vol_ratio", "quality", "grade", "stop", "pivot", "status"):
+                if s.get(k) is not None:
+                    it[k] = s[k]
+        # 阶段/细分态/当日涨幅/收盘价统一取自详情图表同一份 last，
+        # 避免关注列表来自 members 快照、详情来自 klines 缓存而互相打架。
+        if last:
+            for k in ("stage", "sub", "chg", "close", "confirmed"):
+                if last.get(k) is not None:
+                    it[k] = last[k]
+            if last.get("stage") is not None:
+                it["stage_name"] = STAGE_NAME.get(last["stage"])
         filled += 1
     return filled, len(bars)
 

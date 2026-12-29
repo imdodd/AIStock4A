@@ -137,26 +137,12 @@ footer{color:var(--sub);font-size:11px;line-height:1.8;margin-top:14px}
   </div>
   <div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap">
     <button type="button" class="primary" id="btnSave">保存配置</button>
-    <span class="hint note">仅超级管理员可保存；保存后访客强刷页面即生效，无需重启服务。</span>
+    <span class="hint note">保存后访客强刷页面即生效，无需重启服务。</span>
   </div>
   <div class="status-line" id="statusLine">当前状态：读取中…</div>
   <div class="msg" id="msg"></div>
 </section>
 
-<section class="card">
-  <h2>统计口径与说明</h2>
-  <div class="note">
-    ① 脚本只写入本机 <code>backend/data/analytics.json</code>（数据目录已被 .gitignore 排除，不会进仓库），跟踪代码不是密钥，但依然只允许超管修改，且服务端严格校验 ID 格式，防止被写成任意脚本。<br>
-    ② 开启后，桌面端与移动端主界面会在启动时按需加载 <code>googletagmanager.com/gtag/js</code>，并开启 IP 匿名化；未开启、ID 非法、管理员访问、以及 <code>config/autotrade/jobs/ops/analytics.html</code> 运维页均不会发起统计请求。<br>
-    ③ 国内网络下部分访客浏览器可能无法访问 Google 域名，统计到的活跃用户数会低于真实访问量，仅作趋势参考。<br>
-    ④ 配置接口为 <code>POST /api/analytics/config</code>（读取）与 <code>POST /api/analytics/save</code>（保存），沿用纯 POST 约定，不新增 GET 路由。
-  </div>
-</section>
-
-<footer>
-  如果在静态预览中打开本页，请通过右上角齿轮入口进入以自动透传 <code>?api=</code>；
-  保存时若提示「仅超级管理员」，请先用超管账号登录主界面再回来操作。
-</footer>
 </div>
 
 <script src="/static/auth.js"></script>

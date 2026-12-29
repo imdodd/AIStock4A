@@ -198,9 +198,14 @@ def main(argv=None) -> int:
         if rest:
             idx_data.update(src.fetch_kline(rest, limit=INC_LIMIT) or {})
         merge(store, idx_data)
+        missing_idx = [c for c in index_codes if not idx_data.get(c)]
+        if missing_idx:
+            log(f"   [warn] 指数未取回 {len(missing_idx)}/{len(index_codes)}：{','.join(missing_idx)}", fh)
         market_date = max((bars[-1]["date"] for bars in idx_data.values()), default=None)
         if not market_date:
-            market_date = max((bars[-1]["date"] for bars in store.values()), default=None)
+            # 绝不静默回退到全库旧日期：否则个股与情绪都停在上一交易日，整站看似正常实则滞后
+            log("   [error] 指数全部未取到，拒绝沿用本地旧日期继续推进", fh)
+            return 1
         log(f"   最新交易日 = {market_date}", fh)
 
         # ---- 第二步：其余标的按需更新

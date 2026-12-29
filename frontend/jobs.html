@@ -214,16 +214,6 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <div id="calBox" class="hint" style="margin-top:10px">—</div>
 </section>
 
-<div class="safe">
-  <b>操作提醒</b>：手工触发会清掉该任务当日的去重锁并立即执行，可能覆盖当天已有结果；若任务处于真实执行档（<code>dry_run=0</code>），会真的抓数并写入本机库。
-  本页所有写操作都走同源 <code>/api/jobs/*</code>，不会碰到生产 8000 上的调度。定时任务默认关闭，需要以 <code>SCHEDULER_ENABLED=1</code> 启动服务。
-</div>
-
-<footer>
-  页面是静态文件，走已有 <code>/static</code> 挂载；输入输出与 <code>/api/jobs/status</code> · <code>/api/jobs</code> ·
-  <code>/api/jobs/runs</code> · <code>/api/jobs/calendar</code> 同一实例。显式 <code>?api=http://127.0.0.1:8100</code> 可指定后端，绝无固定端口兜底。<br>
-  这是运维工具，不是投资建议来源；手工触发前请确认目标实例与执行档位。
-</footer>
 </div>
 
 <script>

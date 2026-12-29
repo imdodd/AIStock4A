@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS notify_subscriptions (
   email_verified   INTEGER NOT NULL DEFAULT 0,
   webhook      TEXT NOT NULL DEFAULT '',
   webhook_type TEXT NOT NULL DEFAULT 'feishu',
+  webhook_secret TEXT NOT NULL DEFAULT '',  -- 飞书「签名校验」秘钥，按 owner 隔离、只回显掩码
   webhook_on   INTEGER NOT NULL DEFAULT 0,
   webhook_verified INTEGER NOT NULL DEFAULT 0,
   mail_style   TEXT NOT NULL DEFAULT 'standard',  -- standard=今日买点速览 | privacy=今日理由速览（全 * 遮蔽）

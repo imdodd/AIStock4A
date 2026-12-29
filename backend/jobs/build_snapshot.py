@@ -255,12 +255,21 @@ def main():
                  if c in raw and raw[c].get("nodes")), default=SENTIMENT_FALLBACK["date"])
     # 情绪抓取失败时 sentiment.json 会停在前一交易日；明确打标，前端不再悄悄
     # 把昨天的涨跌家数当成今天显示（历史事故：指数已更新、情绪仍是前一天）。
+    # 判据必须对标「真实最新交易日」而非只用 market.date：后者本身也会因指数
+    # 抓取失败被迫回退旧日期，两者同时停在 12-25 时自引用判据会漏报。
+    try:
+        from scheduler import calendar as cal
+        expected_date = cal.expected_eod_date().isoformat()
+    except Exception:
+        expected_date = mdate
+    bench_date = max(mdate, expected_date)
     sent = dict(SENTIMENT)
-    sent["stale"] = bool(sent.get("date") and sent["date"] < mdate)
+    sent["stale"] = bool(sent.get("date") and sent["date"] < bench_date)
     if sent["stale"]:
-        print(f"[warn] 情绪数据滞后：sentiment.date={sent['date']} < market.date={mdate}")
+        print(f"[warn] 情绪数据滞后：sentiment.date={sent['date']} < expected={bench_date}（market.date={mdate}）")
     market = dict(
         date=mdate,
+        expected_trade_date=expected_date,
         generated_at=datetime.now().isoformat(timespec="seconds"),
         indices=index_cards, sentiment=sent, sentiment_stale=sent["stale"],
         distribution=[dict(stage=k, name=STAGE_NAME[k], count=v) for k, v in sorted(dist.items())],

@@ -166,7 +166,24 @@ def market():
     data = _load("market.json")
     if not data:
         raise HTTPException(503, "快照未生成：先运行 python -m jobs.build_snapshot")
-    return {"code": 0, "data": data, "meta": _meta()}
+    out = dict(data)
+    sent = dict(out.get("sentiment") or {})
+    try:
+        from scheduler import calendar as cal
+        expected = cal.expected_eod_date().isoformat()
+    except Exception:
+        expected = out.get("date")
+    # 大盘与情绪可能一起滞后，因此取两者较大者作为「接口已知最新交易日」，
+    # 再用真实日历算出的 expected_eod_date 对标，避免自引用判据漏报。
+    expected = max([x for x in (expected, out.get("date")) if x], default=None)
+    out["expected_trade_date"] = expected
+    stale = bool(out.get("sentiment_stale") or sent.get("stale"))
+    if sent.get("date") and expected and sent["date"] < expected:
+        stale = True
+    sent["stale"] = stale
+    out["sentiment"] = sent
+    out["sentiment_stale"] = stale
+    return {"code": 0, "data": out, "meta": _meta()}
 
 
 @app.get("/api/sectors")
@@ -231,6 +248,44 @@ def _focus_items(buy_limit: int) -> tuple[list[dict], dict]:
     return items, d
 
 
+def _align_stage_from_charts(rows: list[dict], floor_date: str | None = None) -> list[dict]:
+    """以当日图表缓存的 last 作为阶段单一真源，校准关注/异动列表。
+
+    charts/<code>.json 由 engines.stage.compute_series + chart_payload 产出，
+    与 /api/chart 个股详情完全同源。仅当图表末根不早于该行日期时才覆盖，
+    避免用更旧的缓存把较新的列表阶段降级。
+    """
+    if not rows:
+        return rows
+    cache: dict[str, dict | None] = {}
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        code = r.get("code")
+        if not code:
+            continue
+        if code not in cache:
+            try:
+                with open(_chart_cache_path(code, "qfq"), encoding="utf-8") as f:
+                    d = json.load(f)
+                cache[code] = d if (isinstance(d, dict) and d.get("last") and d.get("dates")) else None
+            except Exception:
+                cache[code] = None
+        d = cache[code]
+        if not d:
+            continue
+        row_date = r.get("date") or floor_date
+        if row_date and d["dates"][-1] < row_date:
+            continue
+        last = d["last"]
+        for k in ("stage", "sub", "confirmed", "chg", "close"):
+            if last.get(k) is not None:
+                r[k] = last[k]
+        if last.get("stage") is not None:
+            r["stage_name"] = STAGE_NAME.get(last["stage"])
+    return rows
+
+
 @app.get("/api/signals")
 def signals(request: Request, response: Response, type: str | None = None,
             grade: str | None = None, limit: int | None = None):
@@ -249,7 +304,7 @@ def signals(request: Request, response: Response, type: str | None = None,
         rows = [r for r in rows if r.get("type") == type]
     if grade:
         rows = [r for r in rows if r.get("grade") == grade]
-    return {"code": 0, "data": rows[:cap], "meta": _meta()}
+    return {"code": 0, "data": _align_stage_from_charts(rows[:cap]), "meta": _meta()}
 
 
 @app.get("/api/focus/pool")
@@ -421,6 +476,11 @@ def compare_similar_get(response: Response, date: str | None = None,
                             cur.get("max_groups") or 12)
             stats = dict(cur.get("stats") or {})
             stats["groups"] = len(groups)
+            stats["grouped"] = len({m["code"] for g in groups for m in g["members"]})
+            stats["up_groups"] = sum(1 for g in groups if g.get("direction") == "up")
+            stats["down_groups"] = sum(1 for g in groups if g.get("direction") == "down")
+            # _group 从 curves 里的 direction 读方向，threshold 即时重分组同样
+            # 受「同涨/同跌」约束，不会把放量上涨与放量下跌重新串成一组。
             cur = {**cur, "groups": groups, "threshold": th, "stats": stats}
             out["current"] = cur
     return {"code": 0, "data": out, "meta": _meta()}
@@ -1305,6 +1365,32 @@ def _resolve_name(code: str) -> str | None:
     return None
 
 
+def _chart_bench_date() -> str | None:
+    """详情图表新鲜度基准日：真实交易日历 + 系统内已推进的最新数据日。
+
+    指数抓取失败时 market.json 会静默回退旧日期，但关注池（focus_pool.json）
+    可能已由实时 members 快照推进到当日；此时必须以已推进的最新数据日与真实
+    交易日历为准，避免详情阶段停在旧日。反之若所有落盘数据都停在同一天
+    （离线夹具 / EOD 尚未跑完），不拿真实今天强判缓存过期，否则只读接口会
+    变成现场重算并改写共享缓存。
+    """
+    try:
+        from scheduler import calendar as cal
+        real = cal.expected_eod_date().isoformat()
+    except Exception:
+        real = None
+    market = (_load("market.json") or {}).get("date")
+    focus = _load("focus_pool.json") or {}
+    pool_as_of = focus.get("signals_as_of") or focus.get("date")
+    # 仅当关注池已推进到真实最新交易日，才说明当日 EOD 链路确已运行；
+    # 此时 market.json 停在旧日是异常（指数抓取失败），详情图表必须追平。
+    # 若关注池也未到当日（离线夹具 / EOD 未跑完），以 market.date 为准，
+    # 避免只读接口误触发现场联网重算并改写共享缓存。
+    if real and pool_as_of and pool_as_of >= real:
+        return real
+    return market or real
+
+
 def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | None:
     """读图表缓存；缓存落后于最新交易日或缺失时现场重算"""
     try:
@@ -1320,8 +1406,8 @@ def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | Non
         except Exception:
             d = None
         if d:
-            market_date = (_load("market.json") or {}).get("date")
-            fresh = not market_date or (d.get("dates") and d["dates"][-1] >= market_date)
+            bench_date = _chart_bench_date()
+            fresh = not bench_date or (d.get("dates") and d["dates"][-1] >= bench_date)
             if fresh:
                 # 复权基准校验：前/后复权在除权后上游会整体重算历史价，
                 # 若缓存只在尾部追加新 bar，就会留下「断崖式割裂」。
@@ -2181,6 +2267,10 @@ def screener(date: str | None = None):
     """量能异动清单；date 不传则返回最近一期，同时带回可用日期列表"""
     import screener
     d = screener.load(date)
+    if isinstance(d, dict) and isinstance(d.get("items"), list):
+        d = dict(d, items=_align_stage_from_charts(
+            [dict(x) if isinstance(x, dict) else x for x in d["items"]],
+            floor_date=d.get("date")))
     return {"code": 0, "data": {"dates": screener.dates(), "current": d}, "meta": _meta()}
 
 
@@ -2564,6 +2654,13 @@ def _admin_page_analytics(request: Request):
 
 if os.path.isdir(FRONTEND):
     app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
+
+# 推广阶段公开静态页：只读路由，include_in_schema=False，不进 GET 路由差分基线
+try:
+    import static_site
+    static_site.mount(app)
+except Exception as _se:                          # noqa: BLE001
+    print(f"[static_site] 挂载失败，服务照常运行：{type(_se).__name__}: {_se}")
 
 
 # ---------------------------------------------------------------- Key 自助配置

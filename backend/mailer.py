@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import html
 import json
 import os
 import re
 import smtplib
 import socket
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -515,31 +518,53 @@ def render_privacy(day: str, rows: list[dict], preview: bool = False) -> tuple[s
     return title, html_body, text_body
 
 
-def send_webhook(url: str, wtype: str, day: str, rows: list[dict]) -> None:
-    """向用户自建机器人推送盘后简报；失败直接抛异常由调用方记录。"""
+def gen_feishu_sign(timestamp: int, secret: str) -> str:
+    """飞书自定义机器人「签名校验」：HmacSHA256 后 Base64。
+
+    官方口径：把 ``timestamp + "\\n" + 秘钥`` 作为 HMAC 的 key，对空串签名，
+    timestamp 为秒级且距当前不超过 1 小时；请求体带 timestamp / sign 字段。
+    """
+    string_to_sign = f"{int(timestamp)}\n{secret}"
+    code = hmac.new(string_to_sign.encode("utf-8"), digestmod=hashlib.sha256).digest()
+    return base64.b64encode(code).decode("utf-8")
+
+
+def send_webhook(url: str, wtype: str, day: str, rows: list[dict], secret: str = "") -> None:
+    """向用户自建机器人推送盘后简报；失败直接抛异常由调用方记录。
+
+    secret 仅飞书开启「签名校验」时需要；钉钉 / 企微 / 通用 JSON 忽略。
+    正文用加粗 + 链接的列表式 markdown，不用表格：飞书卡片、钉钉与企微的
+    markdown 子集都不保证渲染表格，竖线原文会糊成一片。
+    """
     n = len(rows)
     title = f"A股复盘 {day[5:]} · 今日买点 {n} 只" if n else f"A股复盘 {day[5:]} · 今日无买点"
-    md = [f"### {title}", ""]
+    md = [f"**{title}**", ""]
     if n:
-        md.append("| 股票 | 今日涨幅 | 上涨理由 / 评测概述 | 详情 |")
-        md.append("|---|---|---|---|")
         for r in rows:
             try:
                 chg = f"{float(r.get('chg')):+.2f}%"
             except (TypeError, ValueError):
                 chg = "—"
-            md.append(f"| {r.get('name') or r.get('code')}（{r.get('code')}） | {chg} | "
-                      f"{_summary(r)} | [查看详情]({detail_url(r.get('code'))}) |")
+            name = r.get("name") or r.get("code")
+            md.append(f"**{name}（{r.get('code')}） · {chg}**")
+            md.append(f"{_summary(r)}　[查看详情]({detail_url(r.get('code'))})")
+            md.append("")
     else:
-        md.append("EOD 扫描未发现新买点，明日继续跟踪。")
-    md += ["", f"[管理推送设置]({profile_url()}) · 以上为数据分析，不构成买卖建议"]
+        md += ["EOD 扫描未发现新买点，明日继续跟踪。", ""]
+    md.append(f"[管理推送设置]({profile_url()}) · 以上为数据分析，不构成买卖建议")
     text = "\n".join(md)
     kind = wtype if wtype in WEBHOOK_TYPES else "feishu"
     if kind == "feishu":
         payload = {"msg_type": "interactive", "card": {
+            "config": {"wide_screen_mode": True},
             "header": {"title": {"tag": "plain_text", "content": title}, "template": "blue"},
             "elements": [{"tag": "markdown", "content": text}],
         }}
+        sec = str(secret or "").strip()
+        if sec:
+            ts = int(time.time())
+            payload["timestamp"] = str(ts)
+            payload["sign"] = gen_feishu_sign(ts, sec)
     elif kind in ("dingtalk", "wecom"):
         payload = {"msgtype": "markdown", "markdown": {"title": title, "text": text}}
     else:
@@ -553,6 +578,28 @@ def send_webhook(url: str, wtype: str, day: str, rows: list[dict]) -> None:
     with urllib.request.urlopen(req, timeout=15) as resp:
         if resp.status >= 300:
             raise RuntimeError(f"HTTP {resp.status}")
+        raw = resp.read()
+    # 飞书 / 钉钉 / 企微都是「HTTP 200 + body 里的错误码」，只看状态码会把
+    # 关键词未命中、签名不匹配、IP 不在白名单、参数错误全部误判为发送成功。
+    # 通用 JSON（Bark / Server酱 / n8n）返回体格式各家不同，仍只判 HTTP 状态。
+    if kind != "generic":
+        try:
+            body = json.loads((raw or b"").decode("utf-8", "ignore") or "{}")
+        except (ValueError, AttributeError):
+            body = {}
+        if isinstance(body, dict):
+            for key in ("code", "errcode", "StatusCode"):
+                v = body.get(key)
+                if v is None:
+                    continue
+                try:
+                    iv = int(v)
+                except (TypeError, ValueError):
+                    continue
+                if iv != 0:
+                    msg = body.get("msg") or body.get("errmsg") or body.get("StatusMessage") or ""
+                    raise RuntimeError(f"{key}={iv} {msg}".strip())
+                break
 
 
 def send_test_email(to: str, style: str = "standard") -> None:

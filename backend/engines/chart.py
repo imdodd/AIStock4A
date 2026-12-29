@@ -112,6 +112,7 @@ def chart_payload(code, name, rows, series, pivots, signals, keep=250):
         i = pos[d["date"]]
         pivot_line.append(round(max(closes[max(0, i - 60):i]), 2) if i >= 60 else None)
 
+    prev_close = tail[-2]["close"] if len(tail) >= 2 else None
     return dict(
         code=code, name=name,
         dates=[d["date"] for d in tail],
@@ -125,7 +126,9 @@ def chart_payload(code, name, rows, series, pivots, signals, keep=250):
         ma120=[d["ma120"] for d in tail], ma250=[d["ma250"] for d in tail],
         bands=bands,
         pivots=pv[-40:], signals=sig[-40:],
-        last=dict(close=tail[-1]["close"], sub=tail[-1]["sub"], stage=tail[-1]["stage"],
+        last=dict(close=tail[-1]["close"],
+                  chg=(round((tail[-1]["close"] / prev_close - 1) * 100, 2) if prev_close else None),
+                  sub=tail[-1]["sub"], stage=tail[-1]["stage"],
                   confirmed=confirmed_sub(series, 3), rs60=tail[-1]["rs60"],
                   dev30=tail[-1]["dev30"], dev250=tail[-1]["dev250"],
                   slope_5w=tail[-1]["slope_5w"], dist52=tail[-1]["dist52"]),

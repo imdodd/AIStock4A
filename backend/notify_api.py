@@ -57,6 +57,7 @@ def _upsert(owner: str, **fields) -> None:
     cur.setdefault("email_verified", 0)
     cur.setdefault("webhook", "")
     cur.setdefault("webhook_type", "feishu")
+    cur.setdefault("webhook_secret", "")
     cur.setdefault("webhook_on", 0)
     cur.setdefault("webhook_verified", 0)
     cur.setdefault("mail_style", "standard")
@@ -67,12 +68,13 @@ def _upsert(owner: str, **fields) -> None:
     with _conn() as c:
         c.execute(
             "INSERT INTO notify_subscriptions(owner,email,email_on,email_verified,webhook,webhook_type,"
-            "webhook_on,webhook_verified,mail_style,verified_at,updated_at) "
+            "webhook_secret,webhook_on,webhook_verified,mail_style,verified_at,updated_at) "
             "VALUES(:owner,:email,:email_on,:email_verified,:webhook,:webhook_type,"
-            ":webhook_on,:webhook_verified,:mail_style,:verified_at,:updated_at) "
+            ":webhook_secret,:webhook_on,:webhook_verified,:mail_style,:verified_at,:updated_at) "
             "ON CONFLICT(owner) DO UPDATE SET email=excluded.email, email_on=excluded.email_on, "
             "email_verified=excluded.email_verified, webhook=excluded.webhook, "
-            "webhook_type=excluded.webhook_type, webhook_on=excluded.webhook_on, "
+            "webhook_type=excluded.webhook_type, webhook_secret=excluded.webhook_secret, "
+            "webhook_on=excluded.webhook_on, "
             "webhook_verified=excluded.webhook_verified, mail_style=excluded.mail_style, "
             "verified_at=excluded.verified_at, updated_at=excluded.updated_at",
             cur,
@@ -90,12 +92,14 @@ def view_profile(owner: str, admin: bool = False) -> dict:
     r = _row(owner)
     email = r.get("email") or ""
     webhook = r.get("webhook") or ""
+    secret = r.get("webhook_secret") or ""
     wtype = r.get("webhook_type") or "feishu"
     d = {
         "email": _mask(email, 3), "has_email": bool(email),
         "email_on": bool(r.get("email_on")), "email_verified": bool(r.get("email_verified")),
         "webhook": _mask(webhook, 8), "has_webhook": bool(webhook),
-        "webhook_type": wtype, "webhook_on": bool(r.get("webhook_on")),
+        "webhook_type": wtype, "webhook_secret": _mask(secret, 4),
+        "has_webhook_secret": bool(secret), "webhook_on": bool(r.get("webhook_on")),
         "webhook_verified": bool(r.get("webhook_verified")),
         "webhook_types": [{"value": k, "label": mailer.WEBHOOK_LABELS[k]} for k in mailer.WEBHOOK_TYPES],
         "mail_style": r.get("mail_style") if r.get("mail_style") in mailer.MAIL_STYLES else "standard",
@@ -163,6 +167,9 @@ def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
     wtype = str(payload.get("webhook_type") or cur.get("webhook_type") or "feishu")
     if wtype not in mailer.WEBHOOK_TYPES:
         raise HTTPException(400, "不支持的 Webhook 平台")
+    # 签名秘钥留空 / 提交掩码 = 沿用已存值，避免改 URL 时误把秘钥清掉
+    secret_in = str(payload.get("webhook_secret") or "").strip()
+    secret = "" if "***" in secret_in else secret_in
     style = str(payload.get("mail_style") or cur.get("mail_style") or "standard")
     if style not in mailer.MAIL_STYLES:
         raise HTTPException(400, "不支持的邮件模板")
@@ -177,14 +184,18 @@ def save_profile(payload: dict = Body(...), request: Request = None) -> dict:
         raise HTTPException(400, "请先点「发送测试邮件」验证邮箱后再开启")
     if has_webhook and webhook_on and (not webhook or not cur.get("webhook_verified") or webhook != cur.get("webhook")):
         raise HTTPException(400, "请先点「发送测试消息」验证 Webhook 后再开启")
+    if secret and webhook_on and secret != (cur.get("webhook_secret") or ""):
+        raise HTTPException(400, "请先点「发送测试消息」验证新的签名秘钥后再开启")
 
     email = email if has_email else (cur.get("email") or "")
     webhook = webhook if has_webhook else (cur.get("webhook") or "")
+    secret = secret or (cur.get("webhook_secret") or "")
     email_verified = int(bool(cur.get("email_verified")) and email == cur.get("email")) if has_email else int(bool(cur.get("email_verified")))
     webhook_verified = int(bool(cur.get("webhook_verified")) and webhook == cur.get("webhook")) if has_webhook else int(bool(cur.get("webhook_verified")))
     _upsert(owner, email=email, email_on=int(email_on), webhook=webhook,
-            webhook_type=wtype, webhook_on=int(webhook_on), mail_style=style,
-            email_verified=email_verified, webhook_verified=webhook_verified)
+            webhook_type=wtype, webhook_secret=secret, webhook_on=int(webhook_on),
+            mail_style=style, email_verified=email_verified,
+            webhook_verified=webhook_verified)
     return {"code": 0, "data": view_profile(owner, is_admin(request)), "message": "个人信息已保存"}
 
 
@@ -214,12 +225,15 @@ def test_channel(payload: dict = Body(...), request: Request = None) -> dict:
         wtype = str(payload.get("webhook_type") or cur.get("webhook_type") or "feishu")
         if not mailer.valid_webhook(url):
             raise HTTPException(400, "Webhook 仅支持 https 公网地址（不支持内网地址）")
+        secret_in = str(payload.get("webhook_secret") or "").strip()
+        secret = "" if "***" in secret_in else secret_in
+        secret = secret or (cur.get("webhook_secret") or "")
         try:
-            mailer.send_webhook(url, wtype, datetime.now().strftime("%Y-%m-%d"), [])
+            mailer.send_webhook(url, wtype, datetime.now().strftime("%Y-%m-%d"), [], secret)
         except Exception as e:                            # noqa: BLE001
             raise HTTPException(400, f"测试消息发送失败：{type(e).__name__}: {e}")
-        _upsert(owner, webhook=url, webhook_type=wtype, webhook_on=1,
-                webhook_verified=1, verified_at=_now())
+        _upsert(owner, webhook=url, webhook_type=wtype, webhook_secret=secret,
+                webhook_on=1, webhook_verified=1, verified_at=_now())
         res["webhook"] = "测试消息已发送，Webhook 推送已自动开启"
     else:
         raise HTTPException(400, "channel 仅支持 email / webhook")

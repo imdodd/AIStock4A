@@ -182,17 +182,25 @@ class TencentSource(DataSource):
         fqflag = (fq or "").lower()
         field = {"qfq": "qfqday", "hfq": "hfqday"}.get(fqflag, "day")
         allow_sina = fqflag in ("", "bfq", "none")
+        # 腾讯 fqkline 对指数只返回 day，不提供 qfqday/hfqday（指数无除权除息，
+        # 不复权即为正确口径）。若按默认 qfq 抓指数会整批拿到空数组，进而让
+        # fetch_daily 的 target_date 静默回退到上一交易日。因此指数单独走 day。
+        from config import universe as _universe
+        index_codes = _universe.INDEX_META
 
         def one(code: str):
             bars = None
+            is_index = code in index_codes
+            code_field = "day" if is_index else field
+            code_fq = "" if is_index else (fqflag if fqflag != 'bfq' else '')
             if time.time() >= _sina_only_until[0]:
-                param = f"{code},{period},,,{limit},{fqflag if fqflag != 'bfq' else ''}".rstrip(",")
+                param = f"{code},{period},,,{limit},{code_fq}".rstrip(",")
                 url = f"{KLINE_URL}?param={param}"
                 try:
                     d = _get_json(url, retry=1)
                     node = (d.get("data") or {}).get(code)
                     if node:
-                        arr = node.get(field) or []
+                        arr = node.get(code_field) or []
                         bars = _bars(arr)
                     if not bars:
                         tx_err.append(f"{code}:空数据")
@@ -203,7 +211,7 @@ class TencentSource(DataSource):
                 except Exception as e:
                     tx_err.append(_err_text(e))
                     bars = None
-            if not bars and allow_sina:
+            if not bars and (allow_sina or is_index):
                 try:
                     bars = _sina_kline(code, limit)
                     if not bars:

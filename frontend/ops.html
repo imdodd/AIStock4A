@@ -167,7 +167,7 @@ a{color:var(--blue);text-decoration:none}
   </section>
 
   <section class="card full">
-    <h2>运行档位（.env / 环境变量）</h2>
+    <h2>运行档位</h2>
     <div id="switchBox"><div class="empty">读取中…</div></div>
   </section>
 
@@ -182,12 +182,6 @@ a{color:var(--blue);text-decoration:none}
   </section>
 </div>
 
-<footer>
-  只读页面 · 全部数据来自本实例的 <code>/api/health</code>、<code>/api/jobs/status</code> 与
-  <b>按实例隔离</b>的脱敏静态快照 <code>/static/ops-config.&lt;端口&gt;.json</code>，不新增 GET 接口。<br>
-  密钥仅显示「已配 / 未配」与来源，<b>永不显示值</b>；Key 在「配置 Key」页保存后即时生效，
-  档位开关仍需重启服务。服务默认只监听 127.0.0.1，请勿把 HOST 改成 0.0.0.0 直接暴露公网。
-</footer>
 </div>
 
 <script>

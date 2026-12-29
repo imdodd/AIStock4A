@@ -150,7 +150,7 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
   <!-- Webhook 推送与发件箱 SMTP 同为管理员可见，普通用户隐藏 -->
   <section class="card hidden" id="webhookCard">
     <div class="card-head"><h2>Webhook 推送</h2><span class="badge off" id="webhookStatus">未开启</span></div>
-    <p class="desc">也可以把同一份盘后买点简报推到飞书、钉钉、企业微信或自建服务，与邮箱可同时开启。</p>
+    <p class="desc">也可以把同一份盘后买点简报推到飞书、钉钉、企业微信或自建服务，与邮箱可同时开启。飞书：群设置 → 群机器人 → 添加自定义机器人 → 复制 Webhook 地址；若开启了「签名校验」，把秘钥一并填到下方，留空表示沿用已保存的秘钥。</p>
     <div class="grid">
       <div>
         <label>目标平台 <b>PLATFORM</b></label>
@@ -159,6 +159,10 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
       <div>
         <label>Webhook 地址 <b>HTTPS URL</b></label>
         <input id="webhook" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."/>
+      </div>
+      <div>
+        <label>签名秘钥（飞书可选） <b>SECRET</b></label>
+        <input id="webhookSecret" type="text" placeholder="开启签名校验时填；留空沿用已保存秘钥"/>
       </div>
       <div style="display:flex;align-items:flex-end">
         <label class="switch"><input type="checkbox" id="webhookOn"/> 开启 Webhook 推送</label>
@@ -205,9 +209,7 @@ iframe.mail-frame{width:100%;height:min(68vh,720px);border:1px solid var(--line)
   </div>
 
   <div class="safe">
-    <b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器
-    <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，
-    只允许管理员或本机修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。
+    邮件内容仅为数据分析，<b>不构成买卖建议</b>。
   </div>
 </div>
 <script src="/static/auth.js"></script>
@@ -248,7 +250,27 @@ function paintTemplate() {
   $('tplBadge').className = 'badge ' + (curStyle === 'privacy' ? 'on' : 'off');
 }
 
+const HOOK_EXAMPLE = {
+  feishu: 'https://open.feishu.cn/open-apis/bot/v2/hook/...',
+  dingtalk: 'https://oapi.dingtalk.com/robot/send?access_token=...',
+  wecom: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...',
+  generic: 'https://your-host/hook/...'
+};
+let lastProfile = {};
+function syncHookFields(p) {
+  const t = $('webhookType').value;
+  $('webhook').placeholder = (p.has_webhook ? ('已保存：' + p.webhook + '（修改请重新输入）') : '')
+    || HOOK_EXAMPLE[t] || HOOK_EXAMPLE.feishu;
+  const feishu = t === 'feishu';
+  $('webhookSecret').disabled = !feishu;
+  $('webhookSecret').placeholder = feishu
+    ? (p.has_webhook_secret ? ('已保存：' + p.webhook_secret + '（留空沿用）') : '开启签名校验时填；留空沿用已保存秘钥')
+    : '仅飞书「签名校验」需要';
+}
+$('webhookType').addEventListener('change', () => syncHookFields(lastProfile));
+
 function paintProfile(p) {
+  lastProfile = p || {};
   $('email').value = '';
   $('email').placeholder = p.has_email ? ('已保存：' + p.email + '（修改请重新输入）') : 'name@gmail.com';
   $('emailHint').textContent = p.has_email ? ('已保存：' + p.email + (p.email_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
@@ -261,8 +283,10 @@ function paintProfile(p) {
   $('webhookType').innerHTML = (p.webhook_types || []).map(x =>
     `<option value="${x.value}">${x.label}</option>`).join('');
   $('webhookType').value = p.webhook_type || 'feishu';
-  $('webhook').placeholder = p.has_webhook ? ('已保存：' + p.webhook + '（修改请重新输入）') : 'https://open.feishu.cn/open-apis/bot/v2/hook/...';
-  $('webhookHint').textContent = p.has_webhook ? ('已保存：' + p.webhook + (p.webhook_verified ? ' · 已通过测试' : ' · 待测试验证')) : '';
+  $('webhookSecret').value = '';
+  syncHookFields(p);
+  $('webhookHint').textContent = (p.has_webhook ? ('已保存：' + p.webhook + (p.webhook_verified ? ' · 已通过测试' : ' · 待测试验证')) : '')
+    + (p.has_webhook_secret ? ' · 已配签名秘钥' : '');
   $('webhookOn').checked = !!p.webhook_on;
   badge('webhookStatus', p.webhook_on, '已开启', p.has_webhook ? '已关闭' : '未配置');
   if (p.smtp_ready !== undefined) {
@@ -316,12 +340,6 @@ function applyAdminCards() {
   // 展示层：管理员可见 Webhook 与发件箱；服务端 403 才是安全边界。
   $('webhookCard').classList.toggle('hidden', !isAdminUser);
   $('smtpCard').classList.toggle('hidden', !(isAdminUser && smtpOk));
-  const safe = document.querySelector('.safe');
-  if (safe) {
-    safe.innerHTML = isAdminUser
-      ? '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；SMTP 密码只写入服务器 <code>DATA_DIR/.secrets/email.json</code>（已 gitignore、权限 600），页面与接口<b>永不回显明文</b>，仅超级管理员可修改。邮件内容仅为数据分析，<b>不构成买卖建议</b>。'
-      : '<b>隐私与安全</b>：收件邮箱按账号隔离，仅本人可见；发件服务由管理员统一维护。邮件内容仅为数据分析，<b>不构成买卖建议</b>。';
-  }
 }
 async function load() {
   try {
@@ -383,14 +401,16 @@ $('emailTestBtn').onclick = async () => {
 $('webhookSaveBtn').onclick = async () => {
   try {
     const d = await post('/api/notify/profile/save', {
-      webhook: $('webhook').value.trim(), webhook_type: $('webhookType').value, webhook_on: $('webhookOn').checked });
+      webhook: $('webhook').value.trim(), webhook_type: $('webhookType').value,
+      webhook_secret: $('webhookSecret').value.trim(), webhook_on: $('webhookOn').checked });
     paintProfile(d.data || {}); msg('webhookMsg', d.message || 'Webhook 设置已保存', true);
   } catch (e) { msg('webhookMsg', e.message, false); }
 };
 $('webhookTestBtn').onclick = async () => {
   const btn = $('webhookTestBtn'); btn.disabled = true; btn.textContent = '发送中…';
   try {
-    const d = await post('/api/notify/test', { channel: 'webhook', webhook: $('webhook').value.trim(), webhook_type: $('webhookType').value });
+    const d = await post('/api/notify/test', { channel: 'webhook', webhook: $('webhook').value.trim(),
+      webhook_type: $('webhookType').value, webhook_secret: $('webhookSecret').value.trim() });
     paintProfile(d.data || {}); msg('webhookMsg', d.message || '测试消息已发送', true);
   } catch (e) { msg('webhookMsg', e.message, false); }
   finally { btn.disabled = false; btn.textContent = '发送测试消息'; }

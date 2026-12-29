@@ -34,8 +34,11 @@ def main(argv=None) -> int:
     print(f"[相似曲线] {d.get('date')} · 窗口 {d.get('window')} 交易日 · 阈值 {d.get('threshold')}")
     print(f"[相似曲线] 异动池 {d.get('universe')} 只 · 有效 {d.get('covered')} 只 · "
           f"补抓 {d.get('filled')} 只 · 排除 {len(d.get('excluded') or [])} 只")
+    print(f"[相似曲线] 锚点 {d.get('anchor')} · 同涨 {st.get('up')} 只 / "
+          f"同跌 {st.get('down')} 只 / 平盘 {st.get('flat')} 只")
     print(f"[相似曲线] 粗筛 {st.get('screened')} 对 · 精算 {st.get('scored')} 对 · "
-          f"分组 {st.get('groups')} 组 / 命中 {st.get('grouped')} 只")
+          f"分组 {st.get('groups')} 组（同涨 {st.get('up_groups')} / "
+          f"同跌 {st.get('down_groups')}）· 命中 {st.get('grouped')} 只")
     return 0
 
 

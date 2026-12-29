@@ -1,3 +1,4 @@
 fastapi>=0.110.0
 uvicorn[standard]>=0.27.0
 pydantic>=2.5.0
+Pillow>=10.0.0  # 生成 PNG 社交分享图；缺失时静态页自动降级 SVG

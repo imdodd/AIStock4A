@@ -113,6 +113,20 @@ def last_trading_day(day=None, path: str | None = None) -> date:
     raise RuntimeError("连续 15 天找不到交易日，检查日历配置是否异常")
 
 
+def expected_eod_date(day=None, path: str | None = None) -> date:
+    """当前时刻应当已经产出的最新 EOD 交易日。
+
+    交易日 15:30 前当日 EOD 尚未落盘，预期仍是上一交易日；15:30 后及非交易日
+    预期为含当日在内的最近交易日。用于识别「snapshot 与 sentiment 同时滞后」
+    这类自引用判据发现不了的整批数据过期，而不误报盘中正常空档。
+    """
+    n = datetime.now(CN_TZ)
+    today = _parse_day(day) or n.date()
+    if today == n.date() and n.time() < time(15, 30):
+        return last_trading_day(today - timedelta(days=1), path)
+    return last_trading_day(today, path)
+
+
 def latest_known_trade_date(snapshot_path: str | None = None) -> str | None:
     """上游快照里实际拿到的最新交易日（不是本地今天）。"""
     p = snapshot_path or os.environ.get("ASTOCK_SNAPSHOT") or DEFAULT_SNAPSHOT_PATH
@@ -162,5 +176,5 @@ def describe(day=None, path: str | None = None) -> dict:
 
 
 __all__ = ["CN_TZ", "is_trading_day", "prev_trading_day", "next_trading_day",
-           "last_trading_day", "latest_known_trade_date", "holidays",
+           "last_trading_day", "expected_eod_date", "latest_known_trade_date", "holidays",
            "extra_sessions", "session_state", "describe", "DEFAULT_CALENDAR_PATH"]

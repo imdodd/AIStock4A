@@ -27,6 +27,7 @@ env_loader.load_env()
 from data_paths import DATA_DIR  # noqa: E402
 import mailer  # noqa: E402
 from db.conn import connect  # noqa: E402
+from scheduler.calendar import is_trading_day  # noqa: E402
 
 SNAP = os.path.join(DATA_DIR, "snapshot")
 TRACES = os.path.join(DATA_DIR, "reports", "framework_traces")
@@ -100,6 +101,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     day = args.date
 
+    # 非交易日一律不发送邮件 / Webhook（自动 EOD 由调度器守卫，这里再守住
+    # 手工执行、--force 与外部直接调用；主动点击的「发送测试邮件」不受影响）
+    if not is_trading_day(day):
+        print(f"[notify] {day} 非交易日，不发送邮件 / Webhook")
+        return 0
+
     rows = buy_rows(day)
     title, html_body, text_body = mailer.render_daily(day, rows)
     print(f"[notify] {day} 买点 {len(rows)} 只 · {title}")
@@ -146,7 +153,8 @@ def main(argv=None) -> int:
                 print(f"  [skip] {owner} Webhook 今日已发送")
             else:
                 try:
-                    mailer.send_webhook(s["webhook"], s.get("webhook_type") or "feishu", day, rows)
+                    mailer.send_webhook(s["webhook"], s.get("webhook_type") or "feishu",
+                                        day, rows, s.get("webhook_secret") or "")
                     _mark(day, owner, "webhook", "sent")
                     ok += 1
                     print(f"  [ok] {owner} Webhook → {s.get('webhook_type')}")

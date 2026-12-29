@@ -522,6 +522,14 @@ def h_event_watch(params: dict, ctx: dict) -> dict:
     return _guard(ctx, "event_watch", {"note": "事件驱动，由 EOD 公告巡检触发"}) or {"ok": True}
 
 
+def h_site_publish(params: dict, ctx: dict) -> dict:
+    """T+1 收盘后发布「昨天」的股票历史页，并刷新 robots / sitemap。"""
+    g = _guard(ctx, "site_publish", {"note": "T+1 16:10 公开 T 日个股历史页"})
+    if g:
+        return g
+    return _subprocess("jobs.publish_static_site", [], ctx)
+
+
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "noop": h_noop,
     "eod": h_eod,
@@ -540,6 +548,7 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "weekly_review": h_weekly_review,
     "quarterly_review": h_quarterly_review,
     "event_watch": h_event_watch,
+    "site_publish": h_site_publish,
 }
 
 # 固定 job：数量恒定，新增标的只往表里插一行，不 add_job
@@ -615,6 +624,10 @@ FIXED_JOBS: tuple[dict, ...] = (
     # 异动快照 15:52 之后，确保强势股快照与资金流同日，不再 T-1。
     {"id": "flow_radar", "job_type": "flow_radar", "cron": "5 16 * * 1-5",
      "params": {}, "note": "板块资金雷达：资金流+强势股+资讯催化 → 每日一张因果表"},
+    # 公开静态页发布：T+1 16:10 才把 T 日个股数据追加进股票永久页，
+    # 保证公开页面永远是「昨天的」，会员/应用侧领先一个完整交易日。
+    {"id": "site_publish", "job_type": "site_publish", "cron": "10 16 * * 1-5",
+     "params": {}, "note": "公开静态页发布（16:10）：公开 T-1 及更早个股历史页并刷新 sitemap"},
 )
 
 __all__ = ["JOB_HANDLERS", "FIXED_JOBS", "CAD_BUCKETS", "work_items"]

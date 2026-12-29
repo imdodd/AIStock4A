@@ -176,7 +176,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 <form id="atForm" autocomplete="off">
   <section class="card">
     <h2>参数配置</h2>
-    <p class="desc">保存即写入后端配置，EOD 下次运行时生效；本机访问专用。</p>
+    <p class="desc">保存后 EOD 下次运行时生效。</p>
     <div class="row">
       <div>
         <label>总开关 <b>enabled</b>（默认关）</label>
@@ -284,16 +284,6 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   清仓会真实改写持仓与已实现盈亏台账，执行前建议先「试算今日」确认。
 </div>
 
-<footer>
-  接口：<code>GET/POST /api/autotrade/config</code> · <code>GET /api/autotrade/preview</code> ·
-  <code>POST /api/autotrade/run</code> · <code>GET /api/autotrade/swap</code> ·
-  <code>POST /api/autotrade/swap/decision</code>，均为本机限定。<br>
-  峰值与换仓提案分别存于 <code>backend/data-live/portfolio/autotrade_peaks.json</code> 与
-  <code>autotrade_swap.json</code>，不改动持仓表结构；
-  首次启用时老持仓以当天为基准初始化，不会立刻误触发。<br>
-  本页面为静态文件，走已有 <code>/static</code> 挂载；从静态预览打开时 <code>?api=</code> 会自动透传，不猜固定端口。<br>
-  以上为工具说明，不构成买卖建议。
-</footer>
 </div>
 
 <script>

@@ -156,8 +156,8 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 <div id="alert"></div>
 
 <section class="card" id="personalCard">
-  <h2>个人 LLM 密钥（仅本人可见）</h2>
-  <p class="desc">每个账号独立保存，优先于系统默认通道使用；不填则沿用系统默认配置。密钥只写入服务器个人目录，页面与接口永不回显明文。</p>
+  <h2>个人 LLM 密钥</h2>
+  <p class="desc">每个账号独立保存，优先于系统默认通道使用；不填则沿用系统默认配置。</p>
   <div class="status">
     <span>当前状态</span><span class="chip no" id="pChip">检查中…</span>
     <span id="pMask"></span>
@@ -273,7 +273,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 
   <section class="card">
     <h2>数据源 · Tushare</h2>
-    <p class="desc">行情 / 申万资金流的付费兜底源（东财限流时启用）。不填则沿用环境变量或仓库根 <code>.env</code> 里的 <code>TUSHARE_TOKEN</code>；在此保存后写入本机密钥文件，即时生效、无需重启。</p>
+    <p class="desc">行情 / 申万资金流的付费兜底源（东财限流时启用）。不填则沿用系统默认配置；在此保存后即时生效、无需重启。</p>
     <div class="status">
       <span>当前状态</span><span class="chip no" id="tushareChip">检查中…</span>
       <span id="tushareMask"></span><span id="tushareSource"></span>
@@ -286,7 +286,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
                placeholder="未设置，粘贴后保存">
       </div>
     </div>
-    <div class="hint" style="margin-top:9px">Token 到 <code>tushare.pro</code> 账户页获取；本页写入 <code>.secrets/tushare.json</code>，与 <code>.env</code> 旧值不冲突且文件优先。清除本页密钥后会回退到 <code>.env</code> 旧值。</div>
+    <div class="hint" style="margin-top:9px">Token 到 <code>tushare.pro</code> 账户页获取；清除本页密钥后会回退到系统默认配置。</div>
     <div class="actions">
       <button type="button" id="tushareSaveBtn" onclick="saveTushare()">保存 Tushare Token</button>
       <span class="hint" id="tushareSaveHint">即时生效，无需重启</span>
@@ -341,25 +341,6 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 </form>
 
-<div class="safe" id="adminDoc" hidden>
-  <b>安全须知</b>：密钥只写入本机 <code>backend/data/.secrets/*.json</code>（已被 .gitignore 排除），
-  本页面与所有接口<b>永不回显明文</b>，只显示掩码；全局配置仅超级管理员可操作，
-  个人密钥按账号隔离，且只提供 POST 端点。<b>不要把密钥贴进聊天、截图或提交记录</b>；一旦泄露请立即到服务商后台轮换。
-  服务默认只监听 127.0.0.1，请勿把 <code>HOST</code> 改成 <code>0.0.0.0</code> 直接暴露公网。
-</div>
-
-<footer id="adminFoot" hidden>
-  配置页是静态文件，走已有 <code>/static</code> 挂载；配置接口为
-  <code>POST /api/config/state</code> · <code>POST /api/config/save</code> ·
-  <code>POST /api/config/test</code>，另有一个只读的 <code>GET /api/ui/theme</code> 给主页面同步风格，
-  仅新增 POST 端点，GET 路由集合不变。<br>
-  设 <code>CONFIG_API_ENABLED=0</code> 可整体关闭配置能力；密钥文件也可用
-  <code>python -m tools.set_llm_key</code> 命令行维护。<br>
-  数据源 Tushare Token / 同花顺 Key 也写入本机 <code>data/.secrets/</code>（tushare.json / hithink.json），与命令行工具共用；<br/>
-  主界面右上角齿轮入口可在密钥配置、自动交易、调度任务管理、运行监控之间切换；
-  自动交易已独立为 <code>/static/autotrade.html</code> 页面，本页不再承载；
-  从静态预览打开时 <code>?api=</code> 会自动透传，不会回退到任何固定端口。
-</footer>
 </div>
 
 <script src="/static/auth.js"></script>
@@ -494,8 +475,7 @@ async function loadState() {
     $('apiDot').className = 'dot warn';
     $('apiText').textContent = '配置接口不可用';
     $('alert').innerHTML = '<div class="msg warn" style="display:block">无法读取配置状态：' +
-      esc(e.message) + '。<br/>请确认：① 服务是较新版本；② 通过服务自己的地址打开（同源）；' +
-      '③ <code>CONFIG_API_ENABLED</code> 未设为 0；④ <code>HOST</code> 仍是 127.0.0.1。</div>';
+      esc(e.message) + '。<br/>请确认服务为较新版本，并通过服务自己的地址打开。</div>';
   }
 }
 
@@ -751,8 +731,6 @@ $('pTestBtn').addEventListener('click', withLogin(testPersonal));
 function applyRole() {
   const admin = !!(window.AStockAuth && AStockAuth.isAdmin());
   $('form').hidden = !admin;
-  $('adminDoc').hidden = !admin;
-  $('adminFoot').hidden = !admin;
   document.querySelectorAll('[data-admin-only]').forEach(el => { el.hidden = !admin; });
   if (!admin) {
     $('apiDot').className = 'dot';
