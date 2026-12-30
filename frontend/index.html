@@ -426,6 +426,12 @@
   .focus-layout > .panel > div:not(.table-wrap){flex:0 0 auto}
   .focus-layout .table-wrap{flex:1 1 auto;min-height:200px;max-height:none}
   .focus-layout .table-wrap > table{min-width:100%}
+  /* 关注/异动筛选区折叠：收起上方条件区，把整屏高度让给列表 */
+  .panel-collapse-btn{margin-left:auto;flex:0 0 auto;background:var(--panel2);border:1px solid var(--line);
+    color:var(--muted);border-radius:7px;padding:3px 10px;font-size:11px;cursor:pointer;white-space:nowrap}
+  .panel-collapse-btn:hover{color:var(--soft);border-color:rgba(77,141,255,.5)}
+  .panel-collapse-btn.is-collapsed{color:var(--softblue)}
+  .panel-collapse[hidden]{display:none!important}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
   .panel + .panel{margin-top:12px}
   .panel h3{margin:0 0 12px;font-size:14px;font-weight:600;color:var(--soft);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -756,8 +762,13 @@
   .chips-note{font-size:11px;color:var(--muted);margin:6px 0 0;line-height:1.7}
   .chips-note b{color:var(--metric)}
   table{width:100%;border-collapse:collapse;font-size:13px}
-  th{color:var(--muted);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--tdline);white-space:nowrap;position:sticky;top:0;background:var(--panel);z-index:1}
-  td{padding:7px 10px;border-bottom:1px solid var(--tdline);white-space:nowrap}
+  /* 表头吸顶且过长列名 ... 截断；单元格默认长文本自动换行，鼠标悬浮显示全文（见 initCellEllipsis） */
+  th{color:var(--muted);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--tdline);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;top:0;background:var(--panel);z-index:1}
+  td{padding:7px 10px;border-bottom:1px solid var(--tdline);white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.45;overflow:hidden;text-overflow:ellipsis}
+  /* 代码 / 数值 / 按钮等短列保持单行紧凑，长文本列才换行或 ... 截断 */
+  td.num,td.mono,td:has(.cmp-pick),td:has(button){white-space:nowrap}
+  /* 超长纯文本单元格：... 截断且悬浮显示完整内容（由 initCellEllipsis 注入） */
+  .cell-ell{display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
   tbody tr{cursor:pointer;transition:background .15s}
   tbody tr:hover{background:var(--panel2)}
   tbody tr.selected{background:rgba(77,141,255,.12);box-shadow:inset 2px 0 0 var(--accent)}
@@ -919,7 +930,7 @@
   .two-col.focus-layout > .panel.moves-right{overflow-y:auto;overflow-x:hidden}
   #radarDetail{flex:0 0 auto!important}
   #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
-  #tab-focus thead th,#tab-moves thead th{position:sticky;top:0;z-index:3;
+  #tab-focus thead th,#tab-moves thead th{position:sticky;top:37px;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
   /* 关注池 / 成分股 / 异动个股表：右侧冻结列。横向滚动看中段数据列时，「＋持仓」按钮
      始终贴右可见，随时能点。用 last-child 从右数，免受中间列增删影响。
@@ -1387,7 +1398,7 @@
   .table-wrap{max-height:560px;overflow:auto;margin:-4px -4px 0;padding:0 4px}
   /* ---- 列表内即时搜索条（自动注入到每个表格容器，重渲染后自动保持过滤）---- */
   .list-search{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;
-    background:var(--panel);padding:6px 8px;margin:-2px -4px 6px;
+    background:var(--panel);height:37px;box-sizing:border-box;padding:0 8px;margin:0 -4px;
     border-bottom:1px solid var(--line);border-radius:6px 6px 0 0}
   .list-search .ls-ico{color:var(--muted);font-size:14px;line-height:1;flex:0 0 auto}
   .list-search input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);
@@ -1402,6 +1413,8 @@
     font-size:15px;padding:0 3px;line-height:1;flex:0 0 auto}
   .list-search .ls-clear:hover{color:#fff}
   tbody tr.search-hit{box-shadow:inset 2px 0 0 #f5a623}
+  /* 表头吸顶要避开高度 37px 的搜索条，否则滚动时表头钻到搜索条下方看不见 */
+  :is(.table-wrap,.watch-wrap):has(> .list-search) thead th{top:37px}
   .watch-wrap thead th{top:37px}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .chips button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:16px;padding:3px 14px;cursor:pointer;font-size:12px}
@@ -2670,9 +2683,11 @@
       <div id="alertBox"></div>
       <div class="two-col focus-layout">
         <div class="panel">
-          <h3 id="focusListTitle">全市场关注池 <span class="hint">每日盘后从全市场成分股按阶段 / 档位 / 质量分筛选</span></h3>
-          <div id="signalFilter"></div>
-          <div id="memberFilter" style="display:none"></div>
+          <h3 id="focusListTitle">全市场关注池 <span class="hint">每日盘后从全市场成分股按阶段 / 档位 / 质量分筛选</span><button type="button" class="panel-collapse-btn" data-collapse-target="focusFilterZone" data-collapse-key="focus" aria-expanded="true" title="收起筛选条件，扩大列表视野">收起筛选 ▲</button></h3>
+          <div class="panel-collapse" id="focusFilterZone">
+            <div id="signalFilter"></div>
+            <div id="memberFilter" style="display:none"></div>
+          </div>
           <div class="table-wrap" id="signalTableWrap">
             <table>
               <thead><tr>
@@ -2739,22 +2754,24 @@
     <section id="tab-moves" class="tab">
       <div class="two-col focus-layout">
         <div class="panel">
-          <h3 id="mvListTitle">量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段筛选 · 点「涨幅/量比/换手/RS60」表头排序 · 点行查看详情</span></h3>
-          <div class="chips" id="mvViewTabs">
-            <span class="flabel">视角</span>
-            <button data-mvview="stock" class="active">个股异动</button>
-            <button data-mvview="industry">行业异动</button>
-            <button data-mvview="similar">相似曲线</button>
+          <h3 id="mvListTitle">量能异动 <span class="hint">全市场扫描 · 量比≥2 且（涨跌≥3% 或 高位滞涨）· 可按标签/温斯坦阶段筛选 · 点「涨幅/量比/换手/RS60」表头排序 · 点行查看详情</span><button type="button" class="panel-collapse-btn" data-collapse-target="mvFilterZone" data-collapse-key="moves" aria-expanded="true" title="收起筛选条件，扩大列表视野">收起筛选 ▲</button></h3>
+          <div class="panel-collapse" id="mvFilterZone">
+            <div class="chips" id="mvViewTabs">
+              <span class="flabel">视角</span>
+              <button data-mvview="stock" class="active">个股异动</button>
+              <button data-mvview="industry">行业异动</button>
+              <button data-mvview="similar">相似曲线</button>
+            </div>
+            <!-- 相似曲线视角专用：锚点日同涨/同跌分组筛选，默认上涨 -->
+            <div class="chips" id="mvSimDirTabs" style="display:none">
+              <span class="flabel">方向</span>
+              <button class="chip active" data-simdir="up">上涨</button>
+              <button class="chip" data-simdir="down">下跌</button>
+            </div>
+            <div class="chips" id="mvDates"></div>
+            <div id="mvTagFilter"></div>
+            <div id="mvDrillBar"></div>
           </div>
-          <!-- 相似曲线视角专用：锚点日同涨/同跌分组筛选，默认上涨 -->
-          <div class="chips" id="mvSimDirTabs" style="display:none">
-            <span class="flabel">方向</span>
-            <button class="chip active" data-simdir="up">上涨</button>
-            <button class="chip" data-simdir="down">下跌</button>
-          </div>
-          <div class="chips" id="mvDates"></div>
-          <div id="mvTagFilter"></div>
-          <div id="mvDrillBar"></div>
           <div class="table-wrap" id="mvStockWrap">
             <table>
               <thead><tr><th class="sortable" data-sort="code">代码<span class="sort-ind"></span></th><th class="sortable" data-sort="name">名称<span class="sort-ind"></span></th><th class="num sortable" data-sort="price">现价<span class="sort-ind"></span></th><th class="num sortable" data-sort="chg">涨幅<span class="sort-ind"></span></th><th class="num sortable" data-sort="vol_ratio">量比<span class="sort-ind"></span></th><th class="num sortable" data-sort="turnover">换手<span class="sort-ind"></span></th><th class="num sortable" data-sort="amount">成交额(亿)<span class="sort-ind"></span></th><th class="sortable" data-sort="tag">标签<span class="sort-ind"></span></th><th class="sortable" data-sort="industry">二级行业<span class="sort-ind"></span></th><th class="sortable" data-sort="stage">阶段<span class="sort-ind"></span></th><th class="num sortable" data-sort="rs60">RS60<span class="sort-ind"></span></th><th>操作</th></tr></thead>
@@ -3833,10 +3850,12 @@
           const b = bars[i];
           // 实时拼 bar 跨日追加时，上一根缓存 K 线可能不是真实昨收（如缓存停在 12-25、
           // 实时是 12-29 涨停），末根必须用 /api/live 的 prev/chg，否则会算出 3.49% 而非 9.99%。
-          const prev = (i === bars.length - 1 && live && live.prev != null)
-            ? live.prev : (i > 0 ? bars[i - 1][1] : b[0]);
-          const chg = ((i === bars.length - 1 && live && live.chg != null)
-            ? live.chg : ((b[1] / prev - 1) * 100)).toFixed(2);
+          // 注意：实时数据由 withLiveBar 挂在 d.live 上，此处不能直接引用局部变量 live。
+          const lv = d.live || null;
+          const prev = (i === bars.length - 1 && lv && lv.prev != null)
+            ? lv.prev : (i > 0 ? bars[i - 1][1] : b[0]);
+          const chg = ((i === bars.length - 1 && lv && lv.chg != null)
+            ? lv.chg : ((b[1] / prev - 1) * 100)).toFixed(2);
           const band = bandOf(d, i);
           // 换手率：逐日原值，日K/周期K都有。个股一定有这一列（旧缓存由后端现补），
           // 某天缺值就显示「—」，字段位置固定不用重新找；指数/板块没有换手概念，
@@ -11743,6 +11762,80 @@
     });
   }
 
+  // ================= 表格长文本：自动换行 + ... 截断 + 悬浮全文 =================
+  // 全局 td 已改为自动换行；对超过阈值的纯文本单元格再截断成单行省略号，
+  // 并自动补 title 显示完整内容。只处理纯文本 td，不碰按钮 / 徽章 / 复选框。
+  function applyCellEllipsis(tb) {
+    const body = tb.tBodies && tb.tBodies[0];
+    if (!body) return;
+    for (const tr of body.rows) {
+      for (const td of tr.cells) {
+        if (td.dataset.ellDone) continue;
+        td.dataset.ellDone = '1';
+        const txt = (td.textContent || '').trim();
+        if (!txt) continue;
+        if (!td.title) td.title = txt;
+        if (td.children.length || txt.length <= 22 || td.querySelector('.cell-ell')) continue;
+        const span = document.createElement('span');
+        span.className = 'cell-ell';
+        span.textContent = txt;
+        td.textContent = '';
+        td.appendChild(span);
+      }
+    }
+  }
+  function initCellEllipsis() {
+    const seen = new WeakSet();
+    const bind = () => {
+      document.querySelectorAll('table').forEach(tb => {
+        if (seen.has(tb)) return;
+        seen.add(tb);
+        const body = tb.tBodies && tb.tBodies[0];
+        if (!body) return;
+        new MutationObserver(() => applyCellEllipsis(tb)).observe(body, { childList: true });
+        applyCellEllipsis(tb);
+      });
+    };
+    bind();
+    document.querySelectorAll('table thead th').forEach(th => {
+      const txt = (th.textContent || '').trim();
+      if (txt && !th.title) th.title = txt;
+    });
+    // 只为新增 <table> 的 DOM 变动重新扫描，避免常规渲染触发全表遍历
+    new MutationObserver(muts => {
+      if (muts.some(m => Array.from(m.addedNodes).some(n => n.nodeType === 1
+          && (n.tagName === 'TABLE' || n.querySelector('table'))))) bind();
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  // ================= 筛选区折叠 / 展开（关注 / 异动） =================
+  // 只隐藏上方筛选条件区，保留数据与功能；折叠后按剩余固定区重算两栏高度。
+  function initPanelCollapse() {
+    const KEY = 'astock_filter_collapsed';
+    let state = {};
+    try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+    document.querySelectorAll('[data-collapse-target]').forEach(btn => {
+      const target = document.getElementById(btn.dataset.collapseTarget);
+      if (!target) return;
+      const key = btn.dataset.collapseKey || btn.dataset.collapseTarget;
+      const apply = collapsed => {
+        target.hidden = collapsed;
+        btn.setAttribute('aria-expanded', String(!collapsed));
+        btn.textContent = collapsed ? '展开筛选 ▼' : '收起筛选 ▲';
+        btn.classList.toggle('is-collapsed', !!collapsed);
+        state[key] = !!collapsed;
+        try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+      };
+      apply(!!state[key]);
+      if (btn.__collapseBound) return;
+      btn.__collapseBound = true;
+      btn.addEventListener('click', () => {
+        apply(target.hidden === false);
+        requestAnimationFrame(() => { if (typeof fitListHeights === 'function') fitListHeights(); });
+      });
+    });
+  }
+
   // ================= 顶栏全局搜索（跨模块定位） =================
   const GS = { items: [], idx: -1, timer: null, seq: 0 };
 
@@ -11895,6 +11988,8 @@
   }
 
   initListSearch();
+  initCellEllipsis();
+  initPanelCollapse();
   initGlobalSearch();
 
   // ================= 擒龙 · 双闸门 =================
