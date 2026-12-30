@@ -762,10 +762,10 @@
   .chips-note{font-size:11px;color:var(--muted);margin:6px 0 0;line-height:1.7}
   .chips-note b{color:var(--metric)}
   table{width:100%;border-collapse:collapse;font-size:13px}
-  /* 表头吸顶且过长列名 ... 截断；单元格默认长文本自动换行，鼠标悬浮显示全文（见 initCellEllipsis） */
+  /* 表头吸顶且过长列名 ... 截断；数据单元格一律单行不换行，超长文本 ... 截断 + 悬浮显示全文（见 initCellEllipsis） */
   th{color:var(--muted);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--tdline);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;top:0;background:var(--panel);z-index:1}
-  td{padding:7px 10px;border-bottom:1px solid var(--tdline);white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.45;overflow:hidden;text-overflow:ellipsis}
-  /* 代码 / 数值 / 按钮等短列保持单行紧凑，长文本列才换行或 ... 截断 */
+  td{padding:7px 10px;border-bottom:1px solid var(--tdline);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* 局部样式若放宽了换行，代码 / 数值 / 按钮等短列仍强制单行紧凑 */
   td.num,td.mono,td:has(.cmp-pick),td:has(button){white-space:nowrap}
   /* 超长纯文本单元格：... 截断且悬浮显示完整内容（由 initCellEllipsis 注入） */
   .cell-ell{display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
@@ -930,6 +930,23 @@
   .two-col.focus-layout > .panel.moves-right{overflow-y:auto;overflow-x:hidden}
   #radarDetail{flex:0 0 auto!important}
   #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
+  /* 股票列表（自选/关注/成分股/异动个股/持仓/清仓/雷达）：关键字段一律单行完整显示，
+     不换行、不省略，给足列宽；超出左栏宽度由 .table-wrap 横向滚动查看，右侧操作列已冻结。 */
+  :has(> tbody#watchTable){min-width:820px}
+  :has(> tbody#signalTable){min-width:1140px}
+  :has(> tbody#memberTable){min-width:1080px}
+  :has(> tbody#mvTable){min-width:980px}
+  :has(> tbody#holdingTable){min-width:1320px}
+  :is(:has(> tbody#watchTable),:has(> tbody#signalTable),:has(> tbody#memberTable),
+      :has(> tbody#mvTable),:has(> tbody#holdingTable),:has(> tbody#realizedTable),
+      :has(> tbody#radarTable)) td{white-space:nowrap;overflow:visible;text-overflow:clip}
+  /* 名称列需同时容纳股票名与主板/科创等徽标，信号/细分态徽标列也不得折行 */
+  #signalTable td:nth-child(2),#signalTable th:nth-child(2),
+  #memberTable td:nth-child(2),#memberTable th:nth-child(2),
+  #mvTable td:nth-child(2),#mvTable th:nth-child(2){min-width:104px}
+  #watchTable td:nth-child(3),#watchTable th:nth-child(3){min-width:104px}
+  #signalTable td:nth-child(3),#signalTable th:nth-child(3){min-width:58px}
+  #signalTable td:nth-child(4),#signalTable th:nth-child(4){min-width:78px}
   #tab-focus thead th,#tab-moves thead th{position:sticky;top:37px;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
   /* 关注池 / 成分股 / 异动个股表：右侧冻结列。横向滚动看中段数据列时，「＋持仓」按钮
@@ -11762,12 +11779,15 @@
     });
   }
 
-  // ================= 表格长文本：自动换行 + ... 截断 + 悬浮全文 =================
-  // 全局 td 已改为自动换行；对超过阈值的纯文本单元格再截断成单行省略号，
-  // 并自动补 title 显示完整内容。只处理纯文本 td，不碰按钮 / 徽章 / 复选框。
+  // ================= 表格长文本：单行 ... 截断 + 悬浮全文 =================
+  // 所有非空单元格自动补 title 悬浮显示全文；非股票列表的超长纯文本再用 .cell-ell
+  // 截断成单行省略号。股票列表是关键决策字段：不换行、不省略，列宽给足并横向滚动。
+  const STOCK_LIST_IDS = new Set(['watchTable', 'signalTable', 'memberTable',
+    'mvTable', 'holdingTable', 'realizedTable', 'radarTable']);
   function applyCellEllipsis(tb) {
     const body = tb.tBodies && tb.tBodies[0];
     if (!body) return;
+    const noEllipsis = STOCK_LIST_IDS.has(body.id);
     for (const tr of body.rows) {
       for (const td of tr.cells) {
         if (td.dataset.ellDone) continue;
@@ -11775,7 +11795,7 @@
         const txt = (td.textContent || '').trim();
         if (!txt) continue;
         if (!td.title) td.title = txt;
-        if (td.children.length || txt.length <= 22 || td.querySelector('.cell-ell')) continue;
+        if (noEllipsis || td.children.length || txt.length <= 22 || td.querySelector('.cell-ell')) continue;
         const span = document.createElement('span');
         span.className = 'cell-ell';
         span.textContent = txt;
