@@ -174,6 +174,17 @@ def main(argv=None) -> int:
         # ---- 情绪补抓模式：EOD 在 ① 之后单独调一次，堵住东财熔断导致的日期滞后
         if args.sentiment_only:
             md = market_date_of(store)
+            # 两边都停在旧日时不能用「相等」判最新（2026-12-30 事故）：
+            # 指数未落当日 → sentiment.json 也留在 12-29 → ①′ 误判「已是最新」秒退。
+            # 以真实交易日历为下界，确保当日情绪能被补抓进来。
+            try:
+                from scheduler import calendar as cal
+                ed = cal.expected_eod_date().isoformat()
+                if ed > (md or ""):
+                    log(f"   指数日期 {md} 落后于交易日历 {ed}，情绪目标日推进至 {ed}", fh)
+                    md = ed
+            except Exception:
+                pass
             log(f"仅补抓市场情绪 · 最新交易日 = {md}", fh)
             if md and current_sentiment_date() == md:
                 log(f"   情绪已是最新交易日 {md}，跳过", fh)
@@ -206,6 +217,19 @@ def main(argv=None) -> int:
             # 绝不静默回退到全库旧日期：否则个股与情绪都停在上一交易日，整站看似正常实则滞后
             log("   [error] 指数全部未取到，拒绝沿用本地旧日期继续推进", fh)
             return 1
+        # 盘后指数源偶尔晚于个股/情绪落当日（2026-12-30 15:30 实证：腾讯指数 day
+        # 仍是 12-29、东财情绪已出 12-30）。若只认指数末根，110 只标的会被全判
+        # 「已最新跳过」，当日情绪又被日期守卫拒写，①′ 因两边同为 12-29 秒退，
+        # 整日行情断档。以真实交易日历为下界推进目标日，指数滞后不再拖垮全市场。
+        try:
+            from scheduler import calendar as cal
+            expected_date = cal.expected_eod_date().isoformat()
+            if expected_date > market_date:
+                log(f"   [warn] 指数末根 {market_date} 落后于交易日历 {expected_date}，"
+                    f"按 {expected_date} 推进增量与情绪校验", fh)
+                market_date = expected_date
+        except Exception as e:  # noqa: BLE001
+            log(f"   [warn] 交易日历校验不可用，沿用指数末根 {market_date}：{e}", fh)
         log(f"   最新交易日 = {market_date}", fh)
 
         # ---- 第二步：其余标的按需更新

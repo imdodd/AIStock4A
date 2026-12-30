@@ -60,6 +60,12 @@ def load_sentiment():
 SENTIMENT = load_sentiment()
 
 
+def latest_bar_date(raw: dict) -> str:
+    """快照行情基准日：全库 K 线末根最大值，不受个别滞后指数拖累。"""
+    return max((v["nodes"][-1]["date"] for v in raw.values()
+                if isinstance(v, dict) and v.get("nodes")), default=SENTIMENT_FALLBACK["date"])
+
+
 def norm(nodes):
     """兼容两种落盘格式：新格式（close）/ 旧格式（last）"""
     rows = []
@@ -251,8 +257,10 @@ def main():
                           last_signal=last_sig,
                           has_chart=True))
 
-    mdate = max((raw[c]["nodes"][-1]["date"] for c in INDEX_META
-                 if c in raw and raw[c].get("nodes")), default=SENTIMENT_FALLBACK["date"])
+    # 快照基准日取全库最新行情日，而非只看四大指数末根：指数日 K 落盘偶发晚于
+    # 个股/板块（11-26 / 12-28 / 12-30 实证），若仍只认指数，market.json 会被
+    # 拖回旧日，下游 ⑧ 持仓盈亏无法记到当日。指数卡片仍各自按自身末根计算。
+    mdate = latest_bar_date(raw)
     # 情绪抓取失败时 sentiment.json 会停在前一交易日；明确打标，前端不再悄悄
     # 把昨天的涨跌家数当成今天显示（历史事故：指数已更新、情绪仍是前一天）。
     # 判据必须对标「真实最新交易日」而非只用 market.date：后者本身也会因指数

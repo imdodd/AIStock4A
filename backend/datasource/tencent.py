@@ -211,10 +211,25 @@ class TencentSource(DataSource):
                 except Exception as e:
                     tx_err.append(_err_text(e))
                     bars = None
-            if not bars and (allow_sina or is_index):
+            # 指数日 K 收盘落盘时间偶发晚于个股/情绪（2026-11-26 / 12-28 / 12-30 实证：
+            # 15:30 仍返回上一交易日的完整数组）。旧逻辑只在 bars 为空时切新浪，
+            # 对「非空但落后」完全无感（12 月日志零次启用新浪兜底）。
+            # 已过 EOD 预期时刻而腾讯末根仍落后时，主动按日期择优切换新浪。
+            index_stale = False
+            if bars and is_index:
                 try:
-                    bars = _sina_kline(code, limit)
-                    if not bars:
+                    from scheduler import calendar as cal
+                    expected = cal.expected_eod_date().isoformat()
+                    if bars[-1]["date"] < expected:
+                        index_stale = True
+                except Exception:
+                    pass
+            if (not bars and (allow_sina or is_index)) or index_stale:
+                try:
+                    alt = _sina_kline(code, limit)
+                    if alt and (not bars or alt[-1]["date"] > bars[-1]["date"]):
+                        bars = alt
+                    elif not bars:
                         sina_err.append(f"{code}:空数据")
                 except Exception as e:
                     sina_err.append(_err_text(e))

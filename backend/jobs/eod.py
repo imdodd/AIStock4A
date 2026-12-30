@@ -183,7 +183,15 @@ def main(argv=None) -> int:
             cmd.append("--force")
         fetch_ok = run(cmd, fh, "① 抓取行情与情绪")
         if not fetch_ok:
-            log("  抓取失败，继续用本地数据构建快照", fh)
+            # 2026-12-30 事故：15:30 腾讯指数日 K 尚未落定，① 失败后无任何
+            # 自动补跑，⑧ 又用旧快照覆盖 T-1 盈亏，T 日整天空白。盘后上游
+            # 落定有滞后，等 90s 幂等重抓一次（已最新自动跳过，只补缺口），
+            # 仍失败则由 ⑧ 的快照日期守卫兜住，绝不覆盖历史。不新增调度位。
+            log("  抓取失败，等待 90s 后延迟重抓一次 …", fh)
+            time.sleep(90)
+            fetch_ok = run(cmd, fh, "①-retry 抓取行情与情绪（延迟重抓）")
+        if not fetch_ok:
+            log("  抓取仍未成功，继续用本地数据构建快照；⑧ 将校验快照日期，滞后则拒绝记账", fh)
 
         # ①′ 情绪补抓：① 里东财接口遇熔断时 sentiment.json 会停在前一交易日，
         #     ② 直接把它写进 market.json，前端「市场统计」就悄悄显示昨天的涨跌家数。
@@ -328,6 +336,12 @@ def main(argv=None) -> int:
     #    失败只记日志，不影响 EOD 主流程与退出码。
     run([sys.executable, "-m", "jobs.build_static_site"], fh,
         "⑬ 公开静态页（归档 + 待发布区）")
+
+    # ⑭ 概念/题材数据：东财 t:3 清单 + Top30 活跃概念成分股/日K + 反查索引。
+    #    与申万行业完全隔离，只读缓存时零网络；上游熔断时自动跳过，不影响 EOD 退出码。
+    #    全量 576 概念由独立命令 `python -m jobs.build_concepts --full` 错峰维护。
+    run([sys.executable, "-m", "jobs.build_concepts", "--top", "30"], fh,
+        "⑭ 概念/题材清单与活跃概念快照")
 
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()

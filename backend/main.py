@@ -2596,6 +2596,97 @@ def ai_chat(code: str, body: ChatIn):
                                       "X-Accel-Buffering": "no"})
 
 
+# ================================================================
+# 概念溯源：东财概念(t:3)为主、申万行业作对照；档案强制挂证据
+# ================================================================
+@app.get("/api/concepts")
+def concept_catalog(q: str | None = None, kind: str | None = None, limit: int = 200):
+    """概念清单（默认只给产业链/题材，market_status 交易状态标签需显式请求）。"""
+    from datasource import concept as cmod
+    lst = cmod.concept_list()
+    items = lst.get("items") or []
+    want_kind = kind or "industry_chain"
+    if want_kind != "all":
+        items = [x for x in items if x.get("kind") == want_kind]
+    if q:
+        kw = q.strip().lower()
+        items = [x for x in items if kw in (x.get("name") or "").lower()
+                 or kw in (x.get("bk") or "").lower()]
+    items.sort(key=lambda x: -(x.get("chg") if x.get("chg") is not None else -999))
+    return {"code": 0, "data": {"updated_at": lst.get("updated_at"),
+                                "source": lst.get("source"),
+                                "total": len(items),
+                                "items": items[:max(1, min(int(limit), 600))]},
+            "meta": _meta()}
+
+
+@app.get("/api/concept/stock/{code}")
+def concept_of_stock(code: str, bk: str | None = None, refresh: int = 0, summary: int = 0):
+    """个股概念溯源：所属概念 + 主概念档案 + 同概念表现 + 上涨原因（一次返回）。
+
+    summary=1 供右栏信息卡轻量预览，不触发模型生成，只给概念归属与规则摘要。
+    """
+    from data_paths import BadParam, safe_slug
+    import concept_research as cres
+    from datasource import concept as cmod
+    try:
+        code = safe_slug(code, "股票代码").lower()
+        if bk:
+            bk = safe_slug(bk, "概念代码").upper()
+    except BadParam as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    try:
+        cs = cmod.stock_concepts(code)
+        if not cs:
+            return {"code": 0, "data": {"code": code, "concepts": [], "primary_bk": None,
+                                        "report": None, "message": "未取到该股所属概念"},
+                    "meta": _meta()}
+        chain = [x for x in cs if x.get("kind") == "industry_chain"]
+        pool = chain or cs
+        chosen = bk or max(pool, key=lambda x: abs(x.get("chg") or 0))["bk"]
+        if summary:
+            ev = cmod.evidence(chosen, code=code)
+            rep = {"bk": chosen, "name": ev.get("concept", {}).get("name"),
+                   "mode": "summary", "sections": cres.rule_report(ev),
+                   "evidence": {"temperature": ev.get("temperature"),
+                                "stock": ev.get("stock")},
+                   "sources": ev.get("sources")}
+        else:
+            rep = cres.generate(chosen, code=code, refresh=bool(refresh))
+        return {"code": 0, "data": {"code": code, "concepts": cs,
+                                    "primary_bk": chosen, "report": rep},
+                "meta": _meta()}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"概念溯源失败：{e}")
+
+
+@app.get("/api/concept/{bk}")
+def concept_detail(bk: str, code: str | None = None, refresh: int = 0):
+    """指定概念的档案、证据包和成分股表现。"""
+    from data_paths import BadParam, safe_slug
+    import concept_research as cres
+    try:
+        bk = safe_slug(bk, "概念代码").upper()
+        code = safe_slug(code, "股票代码").lower() if code else None
+    except BadParam as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    try:
+        rep = cres.generate(bk, code=code, refresh=bool(refresh))
+        if rep.get("error"):
+            raise HTTPException(status_code=404, detail=rep["error"])
+        return {"code": 0, "data": rep, "meta": _meta()}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"概念档案获取失败：{e}")
+
+
+@app.post("/api/concept/{bk}/refresh")
+def concept_refresh(bk: str, code: str | None = None):
+    """按需重生成概念档案（强制证据校验，模型不可用时降级规则摘要）。"""
+    return concept_detail(bk, code=code, refresh=1)
+
+
 @app.get("/")
 def index(request: Request):
     """按 UA / Cookie / 参数选择桌面端或移动端首页。

@@ -1108,6 +1108,38 @@
   .ai-float-panel.fullscreen .ai-msgs{max-height:none}
   .ai-float-panel.fullscreen .icard.ai-card{max-width:960px;width:100%;margin:0 auto 14px}
   html[data-theme="light"] .ai-float-panel{box-shadow:0 18px 50px rgba(60,50,30,.2)}
+  /* 概念溯源抽屉：与 AI 悬浮窗同族，不新增主菜单 tab */
+  .concept-float-panel{position:fixed;right:26px;bottom:90px;width:min(740px,calc(100vw - 40px));
+    max-height:min(82vh,860px);display:none;flex-direction:column;z-index:82;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden}
+  .concept-float-panel.open{display:flex}
+  .concept-float-panel.fullscreen{inset:16px;right:16px;bottom:16px;width:auto;max-height:none;border-radius:12px;z-index:150}
+  html[data-theme="light"] .concept-float-panel{box-shadow:0 18px 50px rgba(60,50,30,.2)}
+  .cf-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);
+    background:var(--panel);flex:none;max-height:104px;overflow-y:auto}
+  .cf-tab{background:var(--panel2);border:1px solid var(--line);color:var(--muted);
+    border-radius:7px;padding:4px 10px;font-size:11px;cursor:pointer;white-space:nowrap}
+  .cf-tab.active{color:var(--softblue);border-color:rgba(77,141,255,.55);background:rgba(77,141,255,.10)}
+  .cf-tab:hover{color:var(--text)}
+  .cf-sec{margin-bottom:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    background:var(--panel2)}
+  .cf-sec h5{margin:0 0 6px;font-size:12px;font-weight:700;color:var(--soft);display:flex;align-items:center;gap:6px}
+  .cf-sec p{margin:0;font-size:12px;line-height:1.7;color:var(--text);white-space:pre-wrap}
+  .cf-basis{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+  .cf-basis i{font-style:normal;font-size:10px;padding:1px 6px;border-radius:4px;
+    background:rgba(77,141,255,.10);color:var(--softblue)}
+  .cf-basis i.bad{background:rgba(245,166,35,.12);color:#f5a623}
+  .cf-tbl{width:100%;border-collapse:collapse;font-size:12px}
+  .cf-tbl th{position:static;color:var(--muted);font-weight:500;text-align:left;padding:5px 8px}
+  .cf-tbl td{padding:5px 8px;white-space:nowrap}
+  .cf-tbl tr.self td{background:rgba(77,141,255,.12);color:var(--softblue);font-weight:600}
+  .cf-tbl tr[data-code]{cursor:pointer}
+  .cf-tbl tr[data-code]:hover td{background:var(--panel)}
+  .cf-note{font-size:11px;color:var(--muted);line-height:1.6}
+  .cf-card-btn{border:1px solid rgba(77,141,255,.45);background:rgba(77,141,255,.10);
+    color:var(--softblue);border-radius:6px;padding:3px 9px;font-size:11px;cursor:pointer;white-space:nowrap}
+  .cf-card-btn:hover{background:rgba(77,141,255,.20);color:var(--text)}
   /* 擒龙 · 交接摘要 + 接力矩阵 */
   .dg-summary{font-size:12px;line-height:1.7;padding:8px 11px;margin:8px 0;border-radius:8px;
     background:var(--panel2);border:1px solid var(--line);color:var(--soft)}
@@ -3182,6 +3214,17 @@
       <button id="aiFloatClose" type="button" title="收起">×</button>
     </div>
     <div id="aiFloatHost" class="ai-float-body"></div>
+  </div>
+  <div id="conceptFloatPanel" class="concept-float-panel">
+    <div class="ai-float-head">
+      <span class="ai-float-title"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.6l1.9 5.3 5.3 1.9-5.3 1.9-1.9 5.3-1.9-5.3L4.8 9.8l5.3-1.9L12 2.6z"/></svg>概念溯源 · <span id="cfStockLabel"></span></span>
+      <span id="cfMode" class="hint"></span>
+      <button id="cfFull" type="button" title="全屏查看" aria-label="全屏查看">⤢</button>
+      <button id="cfRefresh" type="button" title="重新生成档案" aria-label="重新生成档案">↻</button>
+      <button id="cfClose" type="button" title="收起">×</button>
+    </div>
+    <div id="cfConcepts" class="cf-tabs"></div>
+    <div id="cfBody" class="ai-float-body"></div>
   </div>
 
   <!-- 通用对话框：加入持仓 / 编辑成本 / 删除确认 -->
@@ -9601,11 +9644,169 @@
   }
 
   // 统一挂载关注/异动/持仓/弹窗的信息卡并绑定趋势图维度切换
+  // ================= 概念溯源抽屉（右栏合并，不新增主菜单 tab） =================
+  // 口径：东财概念(BKxxxx)为主、申万行业作对照；四段档案强制挂证据字段，
+  //       无凭据自动降级为规则数据摘要。入口：关注 / 异动 / 其他右栏信息卡。
+  const CF = { code: null, bk: null, seq: 0, cardCache: {} };
+  const CF_SEC_TITLE = { origin: '概念来源与发展', today: '今天为什么涨',
+                         future: '未来与兑现条件', risks: '风险与证伪清单' };
+
+  function cfBasisHtml(basis) {
+    if (!basis || !basis.length) return '<div class="cf-basis"><i class="bad">无当日可核验依据 · 仅数据摘要</i></div>';
+    return '<div class="cf-basis">' + basis.map(b => `<i>${he(b)}</i>`).join('') + '</div>';
+  }
+  function cfSecHtml(key, sec) {
+    const s = sec || {};
+    const conf = key === 'today' && s.confidence
+      ? ` <span class="hint">证据强度：${{ high: '高', medium: '中', low: '低' }[s.confidence] || s.confidence}</span>` : '';
+    const inval = key === 'future' && s.invalidation && s.invalidation !== '需人工确认'
+      ? `<div class="cf-note" style="margin-top:6px;color:#f5a623">证伪条件：${he(s.invalidation)}</div>` : '';
+    return `<div class="cf-sec"><h5>${CF_SEC_TITLE[key] || key}${conf}</h5>
+      <p>${he(s.text || '当日数据未取到')}</p>${inval}${cfBasisHtml(s.basis)}</div>`;
+  }
+  function cfMembersHtml(ev, focusCode) {
+    const mem = (ev && ev.members) || {};
+    const list = mem.leaders || [];
+    if (!list.length) return '<div class="cf-sec"><h5>同概念股票表现</h5><div class="cf-note">成分股当日数据未取到</div></div>';
+    const rows = list.map(x => {
+      const chg = x.chg == null ? '—' : (x.chg > 0 ? '+' : '') + Number(x.chg).toFixed(2) + '%';
+      const color = x.chg > 0 ? 'var(--up)' : (x.chg < 0 ? 'var(--down)' : 'var(--muted)');
+      return `<tr data-code="${he(x.code)}" class="${x.code === focusCode ? 'self' : ''}">
+        <td>${he(x.name || x.code)}</td><td class="mono">${he(x.code)}</td>
+        <td class="num" style="color:${color}">${chg}</td>
+        <td class="num">${x.main_yi == null ? '—' : he(x.main_yi) + '亿'}</td>
+        <td class="num">${x.turnover == null ? '—' : he(x.turnover) + '%'}</td>
+        <td class="num">${x.vol_ratio == null ? '—' : he(x.vol_ratio)}</td>
+        <td class="num">${x.mktcap_yi == null ? '—' : he(x.mktcap_yi) + '亿'}</td></tr>`;
+    }).join('');
+    return `<div class="cf-sec"><h5>同概念股票表现 · 涨幅前 ${list.length} / 共 ${mem.total || '—'} 只
+      <span class="hint">点行切换焦点股 · [依据:concept_members.items]</span></h5>
+      <table class="cf-tbl"><thead><tr><th>名称</th><th>代码</th><th>当日涨幅</th><th>主力净额</th>
+      <th>换手</th><th>量比</th><th>总市值</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function cfEvidenceHtml(ev) {
+    const c = (ev && ev.concept) || {}, t = (ev && ev.temperature) || {}, st = (ev && ev.stage) || {};
+    const news = (ev && ev.news) || [];
+    const parts = t.parts || {};
+    const chips = [
+      `温度计 ${t.label || '—'}（${parts.score ?? '—'} 分）`,
+      `阶段 ${st.sub || '—'}`,
+      `RS60 ${st.rs60 == null ? '—' : st.rs60}`,
+      `上涨占比 ${parts.up_ratio_pct == null ? '—' : parts.up_ratio_pct + '%'}`,
+      `主力净额 ${c.main_yi == null ? '—' : c.main_yi + '亿'}`,
+      `涨停/接近涨停 ${((ev && ev.members && ev.members.near_limit_up) || []).length} 只`,
+    ].map(x => `<span class="chip">${he(x)}</span>`).join('');
+    const nl = news.map(n => `<div>· ${he(n.date || '')} ${he(n.title || '')} <span class="hint">[依据:news]</span></div>`).join('');
+    return `<div class="cf-sec"><h5>当日证据明细 <span class="hint">口径：东财概念 t:3 + 成分股 + 本地资讯</span></h5>
+      <div style="display:flex;flex-wrap:wrap;gap:5px">${chips}</div>
+      ${nl ? `<div class="cf-note" style="margin-top:8px">${nl}</div>` :
+        '<div class="cf-note" style="margin-top:8px">当日本地资讯未匹配到相关报道，不编造消息面原因。</div>'}</div>`;
+  }
+  function cfRender(rep, code, chosen) {
+    const secs = (rep && rep.sections) || {};
+    const ev = (rep && rep.evidence) || {};
+    const cs = rep && rep.concepts ? rep.concepts : [];
+    const panel = $('#conceptFloatPanel');
+    if (!panel) return;
+    $('#cfStockLabel').textContent = rep && rep.name ? `${rep.name}（${ev.concept && ev.concept.bk || chosen}）` : (code || '');
+    $('#cfMode').textContent = rep && rep.mode === 'llm'
+      ? `档案 ${rep.date || ''} · 强制证据校验` : `规则数据摘要 · 未生成模型叙述`;
+    $('#cfConcepts').innerHTML = cs.map(c =>
+      `<button class="cf-tab ${c.bk === chosen ? 'active' : ''}" data-cf-bk="${he(c.bk)}" data-cf-code="${he(code)}"
+        title="${he(c.name)} · 当日 ${c.chg == null ? '—' : (c.chg > 0 ? '+' : '') + c.chg + '%'}">${he(c.name)}
+        <span style="opacity:.8">${c.chg == null ? '' : (c.chg > 0 ? '+' : '') + Number(c.chg).toFixed(2) + '%'}</span></button>`).join('')
+      || '<span class="cf-note">未取到该股所属概念</span>';
+    if (rep && rep.reason) $('#cfMode').title = rep.reason;
+    const st = rep && rep.stock;
+    const stLine = st && st.in_members !== false && st.rank
+      ? `<div class="cf-sec"><h5>本股在概念中的位置 <span class="hint">[依据:stock]</span></h5>
+         <p>${he(code)} 当日涨幅 ${st.chg == null ? '—' : (st.chg > 0 ? '+' : '') + st.chg + '%'}，
+         在「${he(rep.name || chosen)}」${st.total} 只成分股中排第 <b>${st.rank}</b> 名，
+         相对概念 ${st.rs_vs_concept == null ? '—' : ((st.rs_vs_concept > 0 ? '+' : '') + st.rs_vs_concept + ' 个百分点')}，
+         相对大盘 ${st.rs_vs_market == null ? '—' : ((st.rs_vs_market > 0 ? '+' : '') + st.rs_vs_market + ' 个百分点')}。</p>
+         ${cfBasisHtml(['stock.rank', 'stock.chg', 'stock.rs_vs_concept', 'stock.rs_vs_market'])}</div>` : '';
+    $('#cfBody').innerHTML = stLine
+      + cfSecHtml('today', secs.today)
+      + cfSecHtml('origin', secs.origin)
+      + cfSecHtml('future', secs.future)
+      + cfSecHtml('risks', secs.risks)
+      + cfMembersHtml(ev, code)
+      + cfEvidenceHtml(ev);
+  }
+  async function openConceptDrawer(code, bk = null, force = false) {
+    const panel = $('#conceptFloatPanel');
+    if (!panel || !code) return;
+    const seq = ++CF.seq;
+    CF.code = code; CF.bk = bk || null;
+    panel.classList.add('open');
+    $('#cfBody').innerHTML = '<div class="cf-sec"><div class="loading">正在取概念归属与证据包<span class="dot">●</span></div></div>';
+    try {
+      const url = '/api/concept/stock/' + encodeURIComponent(code)
+        + (bk ? '?bk=' + encodeURIComponent(bk) : '')
+        + (force ? (bk ? '&refresh=1' : '?refresh=1') : '');
+      const d = await apiSend(url, 'GET');
+      if (seq !== CF.seq || !panel.classList.contains('open')) return;
+      CF.bk = d.primary_bk || CF.bk;
+      const rep = d.report || {};
+      cfRender({ ...rep, concepts: d.concepts || [], name: rep.name || (d.concepts || []).find(x => x.bk === CF.bk)?.name }, code, CF.bk);
+    } catch (e) {
+      if (seq !== CF.seq) return;
+      $('#cfBody').innerHTML = `<div class="cf-sec"><h5>概念溯源取数失败</h5>
+        <div class="cf-note">${he(e.message || '请稍后重试')}</div></div>`;
+    }
+  }
+  function closeConceptDrawer() {
+    const p = $('#conceptFloatPanel');
+    if (p) p.classList.remove('open', 'fullscreen');
+    CF.seq++;
+  }
+  function infoConceptCard(h) {
+    const code = h && h.code;
+    return `<div class="icard" id="cfInfoCard" data-cf-code="${he(code || '')}">
+      <h5 style="display:flex;align-items:center;gap:8px">概念溯源
+        <button class="cf-card-btn" type="button" data-cf-open="${he(code || '')}" style="margin-left:auto">溯源 ›</button></h5>
+      <div id="cfInfoBody" class="cf-note">概念归属加载中…</div></div>`;
+  }
+  async function loadConceptCard(code) {
+    const body = $('#cfInfoBody');
+    if (!body || !code) return;
+    try {
+      let d = CF.cardCache[code];
+      if (!d) {
+        d = await apiSend('/api/concept/stock/' + encodeURIComponent(code) + '?summary=1', 'GET');
+        if (d) CF.cardCache[code] = d;
+      }
+      if ($('#cfInfoCard') && $('#cfInfoCard').dataset.cfCode !== code) return;
+      const cs = (d && d.concepts) || [];
+      if (!cs.length) { body.innerHTML = '未取到该股概念归属（可稍后重试）'; return; }
+      const top = cs.filter(x => x.kind === 'industry_chain').slice(0, 3);
+      const show = top.length ? top : cs.slice(0, 3);
+      body.innerHTML = show.map(c => {
+        const chg = c.chg == null ? '' : `<b style="color:${c.chg > 0 ? 'var(--up)' : (c.chg < 0 ? 'var(--down)' : 'var(--muted)')}">${c.chg > 0 ? '+' : ''}${Number(c.chg).toFixed(2)}%</b>`;
+        return `<span class="chip" style="margin:2px 4px 2px 0" data-cf-open="${he(code)}" data-cf-bk="${he(c.bk)}" title="点开查看 ${he(c.name)} 概念溯源">${he(c.name)} ${chg}</span>`;
+      }).join('') + `<span class="hint" style="margin-left:6px">共 ${cs.length} 个概念 · 东财口径</span>`;
+    } catch (e) {
+      body.innerHTML = '概念归属暂不可用';
+    }
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('#conceptFloatPanel')) {
+      const tab = e.target.closest('.cf-tab[data-cf-bk]');
+      if (tab) { openConceptDrawer(tab.dataset.cfCode, tab.dataset.cfBk); return; }
+      const row = e.target.closest('.cf-tbl tr[data-code]');
+      if (row) { openConceptDrawer(row.dataset.code, CF.bk); return; }
+    }
+    const op = e.target.closest('[data-cf-open]');
+    if (op) { openConceptDrawer(op.dataset.cfOpen, op.dataset.cfBk || null); }
+  });
+
   function mountInfoCards(hostSel, p, h) {
     const host = $(hostSel);
     if (!host) return;
     const hostId = hostSel.replace(/^#/, '');
-    host.innerHTML = infoBasicCard(p, h) + infoFinanceCard(p, hostId) + infoBusinessCard(p) + infoReportCard(p);
+    host.innerHTML = infoBasicCard(p, h) + infoFinanceCard(p, hostId) + infoBusinessCard(p)
+      + infoReportCard(p) + infoConceptCard(h);
+    loadConceptCard(h && h.code);
     host.querySelectorAll('[data-fin-dim]').forEach(btn => btn.addEventListener('click', () => {
       host.querySelectorAll('[data-fin-dim]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
@@ -11830,30 +12031,59 @@
 
   // ================= 筛选区折叠 / 展开（关注 / 异动） =================
   // 只隐藏上方筛选条件区，保留数据与功能；折叠后按剩余固定区重算两栏高度。
+  // #focusListTitle / #mvListTitle 会被多处 innerHTML 整块重绘，按钮若只在 HTML 里
+  // 写死会被抹掉；这里用事件委托 + MutationObserver 自动补回，保证任何视图下都可折叠。
+  const COLLAPSE_BTN_HTML = {
+    focus: '<button type="button" class="panel-collapse-btn" data-collapse-target="focusFilterZone" data-collapse-key="focus" aria-expanded="true" title="收起筛选条件，扩大列表视野">收起筛选 ▲</button>',
+    moves: '<button type="button" class="panel-collapse-btn" data-collapse-target="mvFilterZone" data-collapse-key="moves" aria-expanded="true" title="收起筛选条件，扩大列表视野">收起筛选 ▲</button>'
+  };
   function initPanelCollapse() {
     const KEY = 'astock_filter_collapsed';
     let state = {};
     try { state = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
-    document.querySelectorAll('[data-collapse-target]').forEach(btn => {
-      const target = document.getElementById(btn.dataset.collapseTarget);
-      if (!target) return;
-      const key = btn.dataset.collapseKey || btn.dataset.collapseTarget;
-      const apply = collapsed => {
+    const syncAll = () => {
+      document.querySelectorAll('[data-collapse-target]').forEach(btn => {
+        const target = document.getElementById(btn.dataset.collapseTarget);
+        if (!target) return;
+        const key = btn.dataset.collapseKey || btn.dataset.collapseTarget;
+        const collapsed = !!state[key];
         target.hidden = collapsed;
         btn.setAttribute('aria-expanded', String(!collapsed));
         btn.textContent = collapsed ? '展开筛选 ▼' : '收起筛选 ▲';
-        btn.classList.toggle('is-collapsed', !!collapsed);
-        state[key] = !!collapsed;
-        try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-      };
-      apply(!!state[key]);
-      if (btn.__collapseBound) return;
-      btn.__collapseBound = true;
-      btn.addEventListener('click', () => {
-        apply(target.hidden === false);
+        btn.classList.toggle('is-collapsed', collapsed);
+      });
+    };
+    const titles = [['focusListTitle', 'focus'], ['mvListTitle', 'moves']];
+    titles.forEach(([id, key]) => {
+      const h = document.getElementById(id);
+      if (h && !h.querySelector('[data-collapse-target]')) h.insertAdjacentHTML('beforeend', COLLAPSE_BTN_HTML[key]);
+    });
+    syncAll();
+    titles.forEach(([id, key]) => {
+      const h = document.getElementById(id);
+      if (!h) return;
+      new MutationObserver(() => {
+        if (!h.querySelector('[data-collapse-target]')) {
+          h.insertAdjacentHTML('beforeend', COLLAPSE_BTN_HTML[key]);
+          syncAll();
+          requestAnimationFrame(() => { if (typeof fitListHeights === 'function') fitListHeights(); });
+        }
+      }).observe(h, { childList: true });
+    });
+    if (!document.__collapseDelegated) {
+      document.__collapseDelegated = true;
+      document.addEventListener('click', e => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-collapse-target]') : null;
+        if (!btn) return;
+        const target = document.getElementById(btn.dataset.collapseTarget);
+        if (!target) return;
+        const key = btn.dataset.collapseKey || btn.dataset.collapseTarget;
+        state[key] = target.hidden !== true; // 展开 → 收起；收起 → 展开
+        try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (err) {}
+        syncAll();
         requestAnimationFrame(() => { if (typeof fitListHeights === 'function') fitListHeights(); });
       });
-    });
+    }
   }
 
   // ================= 顶栏全局搜索（跨模块定位） =================
@@ -12011,6 +12241,17 @@
   initCellEllipsis();
   initPanelCollapse();
   initGlobalSearch();
+  (function initConceptDrawer() {
+    const close = $('#cfClose'), full = $('#cfFull'), refresh = $('#cfRefresh');
+    if (close) close.onclick = closeConceptDrawer;
+    if (full) full.onclick = () => $('#conceptFloatPanel').classList.toggle('fullscreen');
+    if (refresh) refresh.onclick = () => {
+      if (CF.code) openConceptDrawer(CF.code, CF.bk, true);
+    };
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('#conceptFloatPanel').classList.contains('open')) closeConceptDrawer();
+    });
+  })();
 
   // ================= 擒龙 · 双闸门 =================
   const DG = { data: null, lane: 'confirmed', code: null, chart: null,
