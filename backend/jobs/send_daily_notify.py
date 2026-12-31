@@ -107,6 +107,17 @@ def main(argv=None) -> int:
         print(f"[notify] {day} 非交易日，不发送邮件 / Webhook")
         return 0
 
+    # 关注池新鲜度守卫（2026-12-30 / 12-31 连续两日事故）：关注池信号仍停在
+    # 昨天时，buy_rows(day) 必然过滤出 0 条买点，绝不能据此发「今日无买点」。
+    # 直接跳过（不记发送去重，也不发），等 focus_retry 把 ⑥⑦ 补齐后再发。
+    pool = _load_json(os.path.join(SNAP, "focus_pool.json"))
+    if isinstance(pool, dict) and pool.get("items") is not None:
+        sig_as_of = str(((pool.get("meta") or {}).get("signals_as_of") or ""))[:10]
+        if sig_as_of < day:
+            print(f"[notify] {day} 关注池信号截至 {sig_as_of or '未知'}，尚未更新到当日；"
+                  f"不发送『今日无买点』（待 ⑥⑦ 补跑完成后再发）")
+            return 0
+
     rows = buy_rows(day)
     title, html_body, text_body = mailer.render_daily(day, rows)
     print(f"[notify] {day} 买点 {len(rows)} 只 · {title}")

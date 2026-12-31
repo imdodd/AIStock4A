@@ -96,6 +96,7 @@ def main():
     bench = {r["date"]: r["close"] for r in bench_rows}
 
     charts, sectors, signals_all, trans_all, index_cards = {}, [], [], [], []
+    mdate = latest_bar_date(raw)      # 全局最新行情日，用于给板块「今日」涨跌打真实日期
 
     def process(code, name, kind):
         nodes = raw[code]["nodes"]
@@ -153,7 +154,8 @@ def main():
         if code not in raw:
             sectors.append(dict(code=code, name=name, stage=meta.get("stage"), sub=meta.get("sub"),
                                 sub_confirmed=meta.get("sub"),
-                                has_chart=False, price=None, chg=0, rs60=meta["rs60"],
+                                has_chart=False, price=None, chg=None, chg_date=None,
+                                stale=True, rs60=meta["rs60"],
                                 dev30=meta["dev30"], dev250=meta["dev250"],
                                 slope_5w=meta["slope"], dist52=meta["dist52"], changed=None))
             continue
@@ -164,17 +166,22 @@ def main():
             # 整条链失效。指标先用种子里的静态值，等 K 线攒够再自动转正。
             sectors.append(dict(code=code, name=name, stage=meta.get("stage"), sub=meta.get("sub"),
                                 sub_confirmed=meta.get("sub"),
-                                has_chart=False, price=None, chg=0, rs60=meta["rs60"],
+                                has_chart=False, price=None, chg=None, chg_date=None,
+                                stale=True, rs60=meta["rs60"],
                                 dev30=meta["dev30"], dev250=meta["dev250"],
                                 slope_5w=meta["slope"], dist52=meta["dist52"], changed=None))
             continue
         l = r["last"]
         last_chg = [t for t in r["trans"] if t["frm"]][-1:] or [{}]
+        # 「今日」列实际取的是板块K线末根涨跌幅；K线停更时那是末日涨跌而非今日，
+        # 必须带上真实 chg_date 并打 stale 标记，防止旧涨幅霸榜误导（11-27/12-30 事故）。
+        chg_date = r["rows"][-1]["date"]
         sectors.append(dict(
             code=code, name=name, stage=l["stage"], sub=l["sub"],
             sub_confirmed=confirmed_sub(r["series"], 3),
             has_chart=True, price=l["close"],
             chg=round((l["close"] / r["series"][-2]["close"] - 1) * 100, 2),
+            chg_date=chg_date, stale=(chg_date < mdate),
             rs60=l["rs60"], dev30=l["dev30"], dev250=l["dev250"],
             slope_5w=l["slope_5w"], dist52=l["dist52"],
             changed=(last_chg[0].get("date") if last_chg else None),
@@ -260,7 +267,7 @@ def main():
     # 快照基准日取全库最新行情日，而非只看四大指数末根：指数日 K 落盘偶发晚于
     # 个股/板块（11-26 / 12-28 / 12-30 实证），若仍只认指数，market.json 会被
     # 拖回旧日，下游 ⑧ 持仓盈亏无法记到当日。指数卡片仍各自按自身末根计算。
-    mdate = latest_bar_date(raw)
+    # mdate 已在板块循环前由 latest_bar_date(raw) 算出
     # 情绪抓取失败时 sentiment.json 会停在前一交易日；明确打标，前端不再悄悄
     # 把昨天的涨跌家数当成今天显示（历史事故：指数已更新、情绪仍是前一天）。
     # 判据必须对标「真实最新交易日」而非只用 market.date：后者本身也会因指数

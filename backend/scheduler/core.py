@@ -75,7 +75,9 @@ class Scheduler:
             # news_round=客观资讯、rumor_collect=传闻小作文，两者同频但独立通道。
             # rumor_digest 按自然日去重：它 all_days=True，周末也要各自出一份早报；
             # 若用 trade_day，周六周日会共用上一个交易日 key 而互相判重。
-            if j["job_type"] in ("news_round", "rumor_collect"):
+            if j.get("dedupe"):
+                pass   # 固定 job 显式声明（如 focus_retry 按时段重试，每时段一次）
+            elif j["job_type"] in ("news_round", "rumor_collect"):
                 j["dedupe"] = "slot"
             elif j["job_type"] == "rumor_digest":
                 j["dedupe"] = "natural_day"

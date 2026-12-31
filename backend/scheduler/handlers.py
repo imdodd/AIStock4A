@@ -530,10 +530,99 @@ def h_site_publish(params: dict, ctx: dict) -> dict:
     return _subprocess("jobs.publish_static_site", [], ctx)
 
 
+def h_focus_retry(params: dict, ctx: dict) -> dict:
+    """关注池新鲜度补跑（16:30 / 18:30 / 20:30 各一次，幂等）。
+
+    背景（2026-12-30 / 12-31 连续两日线上事故）：15:30 EOD 时当日指数日 K 常
+    尚未落定，⑥ fetch_members 会显式失败（exit 2）并让 EOD 跳过 ⑦，避免用
+    T-1 信号装当日壳。本任务在盘后多个时段检查关注池 signals_as_of 是否到达
+    交易日历目标日：
+      · 已到 → 秒退（零子进程）；
+      · 未到 → fetch_daily(增量) → fetch_members --all → build_focus_pool
+               → send_daily_notify；任一步未落定即停手，等下一时段再试。
+    用 slot 去重（每个时段一次）且 catchup=False，避免重启补跑误触发。
+    """
+    if ctx.get("dry_run", True):
+        return {"dry_run": True, "would_run": "focus_retry"}
+    from scheduler import calendar as cal
+    from scheduler.state import _pid_alive
+    target = cal.expected_eod_date().isoformat()
+    snap = os.path.join(data_paths.DATA_DIR, "snapshot")
+    fp = os.path.join(snap, "focus_pool.json")
+
+    def _sig_as_of() -> str:
+        try:
+            with open(fp, encoding="utf-8") as f:
+                return str(((json.load(f) or {}).get("meta") or {}).get("signals_as_of") or "")[:10]
+        except (OSError, ValueError):
+            return ""
+
+    sig = _sig_as_of()
+    if sig >= target:
+        return {"ok": True, "skipped": "fresh", "signals_as_of": sig, "target": target}
+
+    # 防重入：上一时段的 ⑥ 全量在限流下可能跑 20+ 分钟，不能让下一时段重叠并发。
+    lock = os.path.join(data_paths.DATA_DIR, "logs", "focus_retry.lock")
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
+    locked = True
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            locked = False
+            break
+        except FileExistsError:
+            try:
+                old_pid = int(open(lock, encoding="utf-8").read().strip() or 0)
+            except (OSError, ValueError):
+                old_pid = 0
+            if old_pid and _pid_alive(old_pid):
+                return {"ok": True, "skipped": "locked", "pid": old_pid, "target": target}
+            try:
+                os.remove(lock)             # 残留死锁：接管
+            except OSError:
+                return {"ok": True, "skipped": "locked", "target": target}
+    if locked:
+        return {"ok": True, "skipped": "locked", "target": target}
+
+    steps: list[dict] = []
+    try:
+        r1 = _subprocess("jobs.fetch_daily", [], {**ctx, "timeout": 600})
+        steps.append({"step": "fetch_daily", **r1})
+        r6 = _subprocess("jobs.fetch_members", ["--all"], {**ctx, "timeout": 2400})
+        steps.append({"step": "fetch_members", **r6})
+        if r6.get("returncode") != 0:
+            return {"ok": False, "waiting": True, "target": target,
+                    "signals_as_of": _sig_as_of(),
+                    "reason": "成分股快照尚未落定，等下一时段自动重试", "steps": steps}
+        r7 = _subprocess("jobs.build_focus_pool", [], {**ctx, "timeout": 600})
+        steps.append({"step": "build_focus_pool", **r7})
+        if r7.get("returncode") != 0:
+            return {"ok": False, "waiting": True, "target": target,
+                    "signals_as_of": _sig_as_of(),
+                    "reason": "关注池汇总未通过新鲜度守卫", "steps": steps}
+        new_sig = _sig_as_of()
+        if new_sig < target:
+            return {"ok": False, "waiting": True, "target": target, "signals_as_of": new_sig,
+                    "reason": "汇总后 signals_as_of 仍未到目标日", "steps": steps}
+        r10 = _subprocess("jobs.send_daily_notify", [], {**ctx, "timeout": 300})
+        steps.append({"step": "send_daily_notify", **r10})
+        ok = r10.get("returncode") == 0
+        return {"ok": ok, "target": target, "signals_as_of": new_sig, "steps": steps,
+                **({} if ok else {"reason": "盘后推送失败"})}
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "noop": h_noop,
     "eod": h_eod,
     "sector_kline_retry": h_sector_kline_retry,
+    "focus_retry": h_focus_retry,
     "sector_map": h_sector_map,
     "pregen": h_pregen,
     "news_round": h_news_round,
@@ -565,6 +654,15 @@ FIXED_JOBS: tuple[dict, ...] = (
     # （已最新板块跳过），无需额外网络预算即可自动捡回断档。
     {"id": "sector_kline_retry", "job_type": "sector_kline_retry", "cron": "30 18 * * 1-5",
      "params": {}, "note": "板块日K延迟补跑（18:30）：捡回 EOD 时段因临时网络故障漏掉的增量，幂等"},
+    # 关注池新鲜度补跑：15:30 EOD 时当日指数日K常未落定（12-28 直到 16:22 才落定），
+    # ⑥ 会显式失败并让 EOD 跳过 ⑦，防止用 T-1 信号装当日壳、⑩ 误发「今日无买点」。
+    # 16:30/18:30/20:30 三个时段各检查一次，signals_as_of 已到目标日则秒退；
+    # 未到则幂等补跑 fetch_daily → fetch_members --all → build_focus_pool → send_daily_notify。
+    # dedupe=slot 让每个时段都能重试（trade_day 只会跑第一次）；catchup=False 避免
+    # 白天重启服务时被当成「今天缺跑」立刻拉起 ⑥ 全量。
+    {"id": "focus_retry", "job_type": "focus_retry", "cron": "30 16,18,20 * * 1-5",
+     "params": {}, "dedupe": "slot", "catchup": False,
+     "note": "关注池新鲜度补跑（16:30/18:30/20:30）：15:30 日K未落定时 EOD 跳过 ⑥⑦，这里自动补齐并推送；已最新则秒退"},
     # 行业口径映射表：从 EOD 拆出，周日凌晨 3 点单独跑。原在盘后和抓数一起跑，
     # 496 个行业的成分股翻页是全天最大突发（1000+ 次 clist），是东财限流主因之一。
     # all_days=True 绕开交易日过滤——周日本就不是交易日。

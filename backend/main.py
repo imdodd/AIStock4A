@@ -30,7 +30,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -94,7 +94,16 @@ def _code_state() -> dict:
     }
 
 
-app = FastAPI(title="股票跟踪分析平台 API", version="0.1.0-M1")
+# 接口文档默认关闭：/docs、/redoc、/openapi.json 会公开全部接口清单，既是
+# Googlebot 发现 POST-only 接口并报 405 的来源，也暴露内部路由。本地调试可设
+# ASTOCK_API_DOCS=1 临时打开（.env 同样生效）。
+API_DOCS_ON = (os.environ.get("ASTOCK_API_DOCS") or "").strip().lower() in ("1", "true", "yes", "on")
+app = FastAPI(
+    title="股票跟踪分析平台 API", version="0.1.0-M1",
+    docs_url="/docs" if API_DOCS_ON else None,
+    redoc_url="/redoc" if API_DOCS_ON else None,
+    openapi_url="/openapi.json" if API_DOCS_ON else None,
+)
 
 # 跨域只放行本机自访问（前端由本服务托管，页面与 API 同源，正常使用不依赖 CORS）。
 # 之前的 allow_origins=["*"] 会让任意恶意网页跨域读写本机接口（含持仓增删与
@@ -112,6 +121,36 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def _noindex_api(request, call_next):
+    """接口响应统一带 X-Robots-Tag: noindex，避免被搜索引擎编入索引。
+
+    与 robots.txt 的 Disallow 双保险：robots 阻止抓取，响应头兜住已抓到的响应。
+    """
+    resp = await call_next(request)
+    path = request.url.path
+    if path == "/api" or path.startswith("/api/") or path in ("/docs", "/redoc", "/openapi.json"):
+        resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return resp
+
+
+# 规范域名（裸域 → www）：站点所有 canonical / sitemap / 外链统一为 https://www.aistock4a.online。
+# 若应用被裸域 Host 访问（Caddy 未先跳走，或将来给裸域也签了证书），这里兜底 301 到 www，
+# 避免裸域与 www 两份宿主重复收录。留空可关闭；非该域名的部署不受影响。
+CANONICAL_HOST = (os.environ.get("ASTOCK_CANONICAL_HOST", "www.aistock4a.online") or "").strip().lower()
+
+
+@app.middleware("http")
+async def _canonical_host_redirect(request, call_next):
+    host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+    if CANONICAL_HOST.startswith("www.") and host == CANONICAL_HOST[4:]:
+        target = f"https://{CANONICAL_HOST}{request.url.path}"
+        if request.url.query:
+            target += "?" + request.url.query
+        return RedirectResponse(target, status_code=301)
+    return await call_next(request)
 
 
 def _load(name: str) -> Any:

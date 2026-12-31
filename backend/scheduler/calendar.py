@@ -4,6 +4,7 @@
   1) 周末一律不是交易日；
   2) 法定休市日**不硬编码**（会过期、且不同年份不同），从
      ``data/calendar/holidays.json`` 读取，格式见 examples/trading_calendar.example.json；
+     该文件不存在时回退到随代码发布的 ``backend/scheduler/holidays.json``；
   3) 若提供了 extra_sessions（调休开市日），可覆盖周末与非周末规则；
   4) 「行情基准日」另有来源：``snapshot/market.json`` 的 date 字段，代表上游
      实际拿到的最新交易日，用于判断 EOD 是否需要追补，不能拿本地今天代替。
@@ -22,6 +23,8 @@ import data_paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = data_paths.DATA_DIR
 DEFAULT_CALENDAR_PATH = os.path.join(DATA_DIR, "calendar", "holidays.json")
+# 仓库内置兜底日历（随代码发布，避免部署后 data-live/calendar 缺失退化成「只认周末」）
+BUNDLED_CALENDAR_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "holidays.json")
 DEFAULT_SNAPSHOT_PATH = os.path.join(DATA_DIR, "snapshot", "market.json")
 
 # 交易所连续竞价时段，仅用于 session_state() 描述，不参与交易日判断
@@ -41,8 +44,20 @@ def _parse_day(value) -> date | None:
     return None
 
 
+def calendar_path(path: str | None = None) -> str:
+    """实际生效的日历文件：显式参数 > 环境变量 > 数据目录 > 仓库内置兜底。"""
+    if path:
+        return path
+    env = os.environ.get("ASTOCK_CALENDAR")
+    if env:
+        return env
+    if os.path.exists(DEFAULT_CALENDAR_PATH):
+        return DEFAULT_CALENDAR_PATH
+    return BUNDLED_CALENDAR_PATH
+
+
 def _load_raw(path: str | None = None) -> dict:
-    p = path or os.environ.get("ASTOCK_CALENDAR") or DEFAULT_CALENDAR_PATH
+    p = calendar_path(path)
     try:
         with open(p, encoding="utf-8") as f:
             data = json.load(f)
@@ -171,10 +186,11 @@ def describe(day=None, path: str | None = None) -> dict:
         "snapshot_trade_date": latest_known_trade_date(),
         "session": session_state(),
         "holidays_count": len(holidays(path)),
-        "calendar_path": path or os.environ.get("ASTOCK_CALENDAR") or DEFAULT_CALENDAR_PATH,
+        "calendar_path": calendar_path(path),
     }
 
 
 __all__ = ["CN_TZ", "is_trading_day", "prev_trading_day", "next_trading_day",
            "last_trading_day", "expected_eod_date", "latest_known_trade_date", "holidays",
-           "extra_sessions", "session_state", "describe", "DEFAULT_CALENDAR_PATH"]
+           "extra_sessions", "session_state", "describe", "calendar_path",
+           "DEFAULT_CALENDAR_PATH", "BUNDLED_CALENDAR_PATH"]

@@ -332,6 +332,21 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
     cut = window_start()
     as_of = market_date()
     sig_as_of = members_as_of()
+    # 新鲜度守卫（2026-12-30 / 12-31 连续两日线上事故）：
+    #   ⑥ 的成分股快照若仍停在 T-1（15:30 指数日K未落定 → 全部 cached 跳过），
+    #   ⑦ 绝不能用 T-1 信号写一份 date=今天 的关注池：那样前端与 ⑩ 都会把
+    #   「信号还在昨天」误报成「今日无买点」。宁可拒绝写入（exit 2，保留旧池）
+    #   并交给 focus_retry 自动补跑，也不能假装今天有数据。
+    target = None
+    try:
+        from scheduler import calendar as cal
+        target = cal.expected_eod_date().isoformat()
+    except Exception as e:                    # noqa: BLE001
+        log(f"[warn] 交易日历不可用（{type(e).__name__}: {e}），跳过关注池新鲜度守卫")
+    if target and (not sig_as_of or sig_as_of < target):
+        raise RuntimeError(
+            f"成分股信号截至 {sig_as_of or '未知'}，落后于交易日历目标 {target}；"
+            f"拒绝写入 focus_pool.json（先落定日K并重跑 jobs.fetch_members --all）")
     related = related_codes()
     by_code, rows_total = collect()
     if not by_code:
@@ -410,13 +425,22 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
     return out
 
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="汇总全市场关注池")
     ap.add_argument("--no-warm", action="store_true", help="不抓行情、不预热图表缓存")
     ap.add_argument("--buy", type=int, default=BUY_LIMIT, help="买点默认入选上限")
     ap.add_argument("--max-buy", type=int, default=MAX_BUY_LIMIT, help="含扩展候选的买点生成上限")
     ap.add_argument("--sell", type=int, default=SELL_LIMIT, help="卖点入选上限")
-    a = ap.parse_args()
-    r = build(no_warm=a.no_warm, buy_limit=a.buy, sell_limit=a.sell,
-              max_buy=a.max_buy)
+    a = ap.parse_args(argv)
+    try:
+        r = build(no_warm=a.no_warm, buy_limit=a.buy, sell_limit=a.sell,
+                  max_buy=a.max_buy)
+    except RuntimeError as e:
+        print(f"[FAIL] {e}", flush=True)
+        return 2
     print(json.dumps(r["counts"], ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

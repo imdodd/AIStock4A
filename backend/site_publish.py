@@ -139,9 +139,23 @@ def build_sitemaps(public_dir: Path | None = None, base_url: str = SITE_BASE) ->
 
 
 def write_robots(public_dir: Path | None = None, base_url: str = SITE_BASE) -> str:
+    """生成 robots.txt：公开页全量放行，后台接口与接口文档一律禁止抓取。
+
+    /api/* 多为仅 POST 端点，Googlebot 用 GET 抓会得到 405，在 Search Console
+    里累积成「其他 4xx」噪音；/docs 与 /openapi.json 暴露全部接口清单，也是
+    爬虫发现这些地址的来源，一并屏蔽。
+    """
     pub = public_dir or PUBLIC
     base = base_url.rstrip("/")
-    text = (f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n")
+    text = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /docs\n"
+        "Disallow: /redoc\n"
+        "Disallow: /openapi.json\n"
+        f"\nSitemap: {base}/sitemap.xml\n"
+    )
     write_atomic(pub / "robots.txt", text)
     return text
 

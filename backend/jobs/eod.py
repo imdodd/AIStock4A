@@ -248,13 +248,23 @@ def main(argv=None) -> int:
     #    默认不加 --force：fetch_members 自带「当日 as_of 已算过就跳过」的断点续跑，
     #    新交易日 as_of 变化会自动重算；只有显式 --force-members 才强刷（补历史/改口径用）。
     #    这样同日重跑（失败重试、手动补跑）只补缺的行业，不会每次都烧 20 分钟。
+    members_ok = True
     if skip_fetch:
         log("○ 跳过成分股阶段快照（--skip-fetch）", fh)
     else:
         cmd = [sys.executable, "-m", "jobs.fetch_members", "--all"]
         if force_members:
             cmd.append("--force")
-        run(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
+        members_ok = run(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
+        if not members_ok:
+            # 2026-12-30 / 12-31 连续两日事故：15:30 指数当日日K未落定，⑥ 的
+            # as_of 锚点停在 T-1，124 行业全部 [cached] 跳过，⑦ 却照常用 T-1
+            # 信号写当日关注池，⑩ 按当日过滤后发「今日无买点」。现在 ⑥ 遇
+            # 数据未落定会显式失败（exit 2），这里必须连锁跳过依赖 ⑦ 的步骤，
+            # 保留旧关注池，交给 focus_retry（16:30/18:30/20:30）自动补跑。
+            log("[FAIL] ⑥ 成分股快照未更新到目标交易日（多为 15:30 指数日 K 尚未落定）；"
+                "跳过 ⑦ 关注池 / ⑦b 买点评测 / ⑧b 自动交易 / ⑩ 推送，"
+                "避免用 T-1 信号装当日壳；由 focus_retry 自动补跑", fh)
 
     # ⑦ 全市场关注池：把 ⑥ 产出的 5109 只成分股阶段/关键点信号汇总、筛选、
     #    排序成「今天值得关注的股票」，写 focus_pool.json 供 /api/signals 读取。
@@ -263,10 +273,17 @@ def main(argv=None) -> int:
     #    的离线调试模式，此时跳过 ⑦，避免用不回填行情的池子覆盖正式关注池。
     #    以前关注页读的是 build_snapshot.py 对 klines.json 里 62 只历史股票
     #    算出的 signals.json，池子自指闭环、永远不新增，已由本步取代。
+    focus_ok = False
     if skip_fetch:
         log("○ 跳过全市场关注池汇总（--skip-fetch，不覆盖正式池）", fh)
+    elif not members_ok:
+        log("○ 跳过全市场关注池汇总（⑥ 未更新到目标交易日，不覆盖正式池）", fh)
     else:
-        run([sys.executable, "-m", "jobs.build_focus_pool"], fh, "⑦ 汇总全市场关注池")
+        focus_ok = run([sys.executable, "-m", "jobs.build_focus_pool"], fh,
+                       "⑦ 汇总全市场关注池")
+        if not focus_ok:
+            log("[FAIL] ⑦ 关注池新鲜度守卫拦截或汇总失败；保留旧 focus_pool.json，"
+                "由 focus_retry 自动重试", fh)
 
     # ⑦b 买点评测：紧跟 ⑦ 关注池，对当天出现买点的股票自动跑「定价框架 + 风险」评测。
     #     评测结果落 data/reports/framework_traces/{code}_{date}.json，带评测日期，
@@ -274,6 +291,8 @@ def main(argv=None) -> int:
     #     单只失败只记日志、不中断 EOD；异动模块的评测由 screener 任务之后单独触发。
     if skip_fetch:
         log("○ 跳过买点评测（--skip-fetch 离线模式）", fh)
+    elif not focus_ok:
+        log("○ 跳过买点评测（⑦ 关注池未更新，不用 T-1 池跑评测）", fh)
     else:
         run([sys.executable, "-m", "jobs.build_framework_eval", "--source", "focus"],
             fh, "⑦b 买点评测（关注池买点股 · 定价框架+风险）")
@@ -290,6 +309,8 @@ def main(argv=None) -> int:
     #     符合「当天建仓、次日起盯止损」。
     if skip_fetch:
         log("○ 跳过自动交易（--skip-fetch 离线模式，避免用旧关注池误建仓）", fh)
+    elif not focus_ok:
+        log("○ 跳过自动交易（⑦ 关注池未更新，避免用旧池建仓/止损）", fh)
     else:
         run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
 
@@ -308,6 +329,8 @@ def main(argv=None) -> int:
     #     不影响 EOD 主流程与退出码。
     if skip_fetch:
         log("○ 跳过盘后消息推送（--skip-fetch 离线模式）", fh)
+    elif not focus_ok:
+        log("○ 跳过盘后消息推送（⑦ 关注池未更新，不发『今日无买点』）", fh)
     else:
         run([sys.executable, "-m", "jobs.send_daily_notify"], fh,
             "⑩ 盘后买点推送（邮件 / Webhook）")
@@ -345,7 +368,9 @@ def main(argv=None) -> int:
 
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()
-    return 0 if fetch_ok else 1
+    # ⑥ 未落定（exit 2）同样判 EOD 未成功：否则调度器记 ok、catchup 也不再
+    # 补跑，且失败通知被吞。退出码 1 让 job_runs 标记 error 并触发告警。
+    return 0 if (fetch_ok and members_ok) else 1
 
 
 if __name__ == "__main__":

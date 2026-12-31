@@ -38,6 +38,13 @@
   · **15:05 前不写库**：盘中 clist 返回的是未收盘的半根 K，写进 klines.json 会污染历史；
   · 九成板块涨跌幅为 0 时判定休市，同样拒写（节假日手动跑的防护）；
   · `--shadow` 让两路同时抓、只落差异报告，用于解封后验证 clist 口径与 kline 一致。
+
+2026-12-30 改造：轻量模式 Tushare 兜底 + 口径自适应
+  · 轻量增量遇东财熔断/空返回时不再直接停手，自动切 Tushare；
+  · Tushare 在 dc_daily（东财 BK 口径）与 sw_daily（申万官方口径）间按本地
+    同日收盘比值自适应择源，避免 2026-12-30 那种「sw 混入东财序列被量纲闸门整批拒写」，
+    同一批板块共享首选口径以减少一半请求；
+  · 两源均与本地口径不符时仍由入库前量纲闸门拒写，绝不污染历史。
 """
 from __future__ import annotations
 
@@ -160,6 +167,77 @@ def _trading_gap(a: str, b: str) -> int:
         if d.weekday() < 5:
             n += 1
     return n
+
+
+# 口径自适应容差：与本地同日 close 比值在此区间才认作同源（写盘闸门为 0.8~1.25）
+TS_RATIO_LO, TS_RATIO_HI = 0.85, 1.18
+
+
+def _sw_code(pt: str) -> str:
+    digits = re.sub(r"\D", "", str(pt or ""))
+    return (digits[-6:] + ".SI") if len(digits) >= 6 else ""
+
+
+def _dc_code(bk: str) -> str:
+    return str(bk or "").upper().replace(".DC", "") + ".DC"
+
+
+def _tushare_bars(pt: str, bk: str, limit: int, local_bars: list[dict] | None,
+                  preferred: str = "dc", ts_mod=None) -> tuple[list[dict], str, str]:
+    """按本地序列口径在 Tushare dc_daily / sw_daily 间自适应择源。
+
+    返回 (bars, src, preferred)；无可用结果返回 ([], "", preferred)。
+    同一批板块口径一致，preferred 在批量调用间传递（命中首选只需 1 次请求）。
+    """
+    if ts_mod is None:
+        try:
+            from datasource import tushare as ts_mod
+        except Exception:  # noqa: BLE001
+            return [], "", preferred
+    if not ts_mod.available():
+        return [], "", preferred
+    end = datetime.now().strftime("%Y%m%d")
+    start = ts_mod._start_date(limit)
+    local_byd = {b["date"]: b for b in (local_bars or [])
+                 if b.get("date") and b.get("close")}
+
+    def _pick(api: str, code: str, label: str) -> tuple[list[dict], str]:
+        rows = ts_mod.call(api, {"ts_code": code, "start_date": start, "end_date": end})
+        cand = [b for b in ts_mod._bars(rows) if b.get("date") and b.get("close")]
+        if not cand:
+            return [], ""
+        # 取最近一个重叠日判口径；无重叠日（全新安装）交给入库前量纲/段差校验
+        ratio = None
+        for b in reversed(cand):
+            lb = local_byd.get(b["date"])
+            if lb:
+                ratio = float(b["close"]) / float(lb["close"])
+                break
+        if ratio is not None and not (TS_RATIO_LO <= ratio <= TS_RATIO_HI):
+            return [], ""
+        return cand, label
+
+    order = ("dc", "sw") if preferred != "sw" else ("sw", "dc")
+    for kind in order:
+        code = _dc_code(bk) if kind == "dc" else _sw_code(pt)
+        if not code:
+            continue
+        try:
+            cand, label = _pick("dc_daily" if kind == "dc" else "sw_daily",
+                                code, "tushare-" + kind)
+        except Exception:  # noqa: BLE001 - 单路不可用试另一路
+            continue
+        if cand:
+            return cand, label, kind
+    return [], "", preferred
+
+
+def _ts_available() -> bool:
+    try:
+        from datasource import tushare
+        return bool(tushare.available())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def main(argv=None) -> int:
@@ -303,9 +381,18 @@ def main(argv=None) -> int:
     from_seed = 0                   # 本次由静态种子补齐的板块数（零网络）
     from_clist = 0                  # 本次由 clist 批量快照补齐的板块数
     from_tushare_dc = 0             # 本次由 tushare dc_daily（东财同源）补齐的板块数
+    from_tushare_sw = 0             # 本次由 tushare sw_daily（申万官方）补齐的板块数
+    ts_preferred = "dc"             # 批量共享的首选口径（按本地序列自适应切换）
     shadow_rows: list[dict] = []    # --shadow 比对明细
     streak = 0                      # 连续失败计数（仅东财抓取路径）：单个板块偶发失败跳过即可
     STREAK_LIMIT = 5
+
+    def try_tushare(pt_code, bk_code, limit, local_bars):
+        nonlocal ts_preferred
+        bars, src, ts_preferred = _tushare_bars(
+            pt_code, bk_code, limit, local_bars, ts_preferred)
+        return bars, src
+
     for i, (pt, bk, n, mode, lag) in enumerate(todo, 1):
         src = "种子"
         local_last = (store.get(pt) or [{}])[-1].get("date")
@@ -342,47 +429,11 @@ def main(argv=None) -> int:
         fresh = []
         if mode == "全量":
             # 静态种子口径与申万官方/东财不一致（2026-12-03 事故：乘用车
-            # 种子 3100 vs 官方 12613），先试 Tushare 整段重建；
+            # 种子 3100 vs 官方 12613），先试 Tushare 按本地口径整段重建；
             # 只有 Tushare 不可用时才退回种子，避免脏口径再次并入序列。
-            #
-            # 2026-12-19：Tushare 备源优先 dc_daily（东财 BK 口径，与本地历史
-            # 同源，量纲闸门可直接放行）；sw_daily 是申万指数口径，同日值常与
-            # 本地差数倍而被整批拒写，降级为 dc_daily 不可用时的兜底。
-            try:
-                from datasource import tushare
-                if tushare.available():
-                    # ① 东财同源：dc_daily(BKxxxx.DC) → 标准 bar，历史口径一致
-                    try:
-                        bk_ts = str(bk or "").upper().replace(".DC", "") + ".DC"
-                        rows = tushare.call("dc_daily", {
-                            "ts_code": bk_ts,
-                            "start_date": tushare._start_date(args.limit),
-                            "end_date": datetime.now().strftime("%Y%m%d"),
-                        })
-                        cand = tushare._bars(rows)
-                        cand = [b for b in cand if b.get("date") and b.get("close")]
-                        if (len(cand) >= args.min
-                                and (not local_last or cand[-1]["date"] > local_last)):
-                            fresh, src = cand, "tushare-dc"
-                    except Exception:  # noqa: BLE001 - dc_daily 不可用，退回申万
-                        pass
-                    # ② 申万口径兜底（口径不同，量纲闸门可能拦）
-                    if not fresh:
-                        digits = re.sub(r"\D", "", pt)
-                        sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
-                        if sw:
-                            rows = tushare.call("sw_daily", {
-                                "ts_code": sw,
-                                "start_date": tushare._start_date(args.limit),
-                                "end_date": datetime.now().strftime("%Y%m%d"),
-                            })
-                            cand = tushare._bars(rows)
-                            cand = [b for b in cand if b.get("date") and b.get("close")]
-                            if (len(cand) >= args.min
-                                    and (not local_last or cand[-1]["date"] > local_last)):
-                                fresh, src = cand, "tushare"
-            except Exception:  # noqa: BLE001 - 备源失败继续走种子/东财
-                pass
+            cand, tsrc = try_tushare(pt, bk, args.limit, store.get(pt) or [])
+            if cand and (not local_last or cand[-1]["date"] > local_last):
+                fresh, src = cand, tsrc
             if not fresh:
                 cand = seed.get(pt) or []
                 if cand and (not local_last or cand[-1]["date"] > local_last):
@@ -394,9 +445,21 @@ def main(argv=None) -> int:
                       "volume": srow["volume"], "amount": srow["amount"]}]
             src = "clist"
         elif not fresh:
-            src = "东财"
-            limit = min(args.limit, LIGHT_LIMIT) if mode == "轻量" else args.limit
-            fresh = sectorflow.fetch_bk_kline(bk, limit=limit)
+            light_limit = min(args.limit, LIGHT_LIMIT)
+            east_blocked = (mode == "轻量" and sectorflow.upstream_state().get("blocked"))
+            if east_blocked:
+                src = "tushare"
+                fresh = []
+            else:
+                src = "东财"
+                fresh = sectorflow.fetch_bk_kline(
+                    bk, limit=light_limit if mode == "轻量" else args.limit)
+            # 轻量增量：东财熔断或空返回时按本地口径自适应切 Tushare，
+            # 不让上游限流把板块钉在旧日期（12-28 / 12-30 事故根因）。
+            if mode == "轻量" and len(fresh) < 1:
+                tf, tsrc = try_tushare(pt, bk, light_limit, store.get(pt) or [])
+                if tf:
+                    fresh, src = tf, tsrc
         # 轻量模式只抓 12 根，不适用 MIN_BARS 门槛；只要抓到有效根就合并。
         min_ok = 1 if mode == "轻量" else args.min
         if len(fresh) < min_ok:
@@ -410,8 +473,10 @@ def main(argv=None) -> int:
                 extra = ""
             log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] 仅 {len(fresh)} 根(<{min_ok})，"
                 f"保留本地 {n} 根（连续失败 {streak}）{extra}", fh)
-            # 底层已判定 IP 风控熔断时立刻停手：剩下的一律不发请求，等解禁重跑
-            if src == "东财" and sectorflow.upstream_state().get("blocked"):
+            # 底层已判定 IP 风控熔断且无 Tushare 备源时立刻停手：剩下的一律不发请求，等解禁重跑
+            # （有 Tushare 时继续逐板块尝试兜底，不被东财熔断连坐）
+            if (src == "东财" and sectorflow.upstream_state().get("blocked")
+                    and not _ts_available()):
                 log(f"   [{i}/{len(todo)}] 上游已熔断，剩余 {len(todo)-i} 个跳过；"
                     f"解禁后再跑，本地数据保持原样", fh)
                 failed += len(todo) - i
@@ -465,6 +530,8 @@ def main(argv=None) -> int:
             time.sleep(REQ_SLEEP)          # 只有逐板块抓 kline 才需要刻意间隔
         if src == "tushare-dc":
             from_tushare_dc += 1
+        elif src == "tushare-sw":
+            from_tushare_sw += 1
         log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] {len(fresh)} 根 → 合并后 {len(store[pt])} 根"
             f" (末 {store[pt][-1]['date']})", fh)
 
@@ -510,7 +577,8 @@ def main(argv=None) -> int:
         save_store(store)
         log(f"③ 写入 {KLINE_FILE}：本次补齐 {got} 个板块（轻量 {got_light} · 全量 {got_full}，"
             f"其中 clist {from_clist} · 种子 {from_seed} · tushare-dc {from_tushare_dc} "
-            f"· 东财/申万 {got-from_seed-from_clist-from_tushare_dc}）"
+            f"· tushare-sw {from_tushare_sw} "
+            f"· 东财 {got-from_seed-from_clist-from_tushare_dc-from_tushare_sw}）"
             f"· 历史不足保留 {short} · 失败/熔断 {failed} · 零增量 {zero_gain}", fh)
     else:
         log(f"③ 无板块补齐成功（不足 {short} · 失败 {failed} · 零增量 {zero_gain}），"

@@ -54,12 +54,36 @@ BENCH = "sh000300"
 
 
 def load_bench(src: TencentSource) -> dict[str, float]:
-    """沪深300 收盘序列，作为 RS60 的基准"""
+    """沪深300 收盘序列，作为 RS60 的基准与 ⑥ 断点续跑的 as_of 锚点。
+
+    优先复用 ① 落盘的 raw/klines.json（同源、零网络）：15:30 腾讯/新浪指数
+    日 K 落定偶发晚于个股与情绪，若 ⑥ 二次实时请求只拿到 T-1，则 as_of
+    落后 → 全部行业命中 [cached] 跳过 → ⑦ 汇总出的关注池仍停在昨天
+    （2026-12-30 线上「大盘已 12-30、关注池 signals_as_of 仍 12-29」即此链）。
+    仅当本地缺失或落后于交易日历应落定日时，才回退实时抓取补齐。
+    """
+    out: dict[str, float] = {}
+    try:
+        raw = json.load(open(os.path.join(RAW, "klines.json"), encoding="utf-8"))
+        for r in ((raw.get(BENCH) or {}).get("nodes") or []):
+            if r.get("date") and r.get("close") is not None:
+                out[r["date"]] = float(r["close"])
+    except Exception:
+        pass
+    try:
+        from scheduler import calendar as cal
+        expected = cal.expected_eod_date().isoformat()
+    except Exception:
+        expected = ""
+    if out and (not expected or max(out) >= expected):
+        return out
     got = src.fetch_kline([BENCH], limit=KLINE_LIMIT)
-    rows = got.get(BENCH) or []
-    if not rows:
+    for r in (got.get(BENCH) or []):
+        if r.get("date") and r.get("close") is not None:
+            out[r["date"]] = float(r["close"])
+    if not out:
         print("[warn] 沪深300 基准抓取失败，RS60 将退化为个股 60 日涨幅")
-    return {r["date"]: r["close"] for r in rows}
+    return out
 
 
 def analyze(rows, bench) -> dict | None:
@@ -231,6 +255,25 @@ def main():
     bench = load_bench(src)
     print(f"  基准沪深300：{len(bench)} 个交易日")
 
+    as_of = max(bench) if bench else None
+    # 新鲜度守卫（2026-12-30 / 12-31 连续两日线上事故）：
+    #   15:30 抓数时沪深300 当日日K 常未落定（12-28 直到 16:22 才落定），
+    #   若 bench 末根停在 T-1，as_of 就落后 → 下方 build_sector 全部命中
+    #   [cached] 已是 T-1 → ⑦ 用 T-1 信号装当日壳 → ⑩ 按当日过滤后发
+    #   「今日无买点」。宁可显式失败（exit 2）交给 focus_retry 自动补跑，
+    #   也不静默产出旧信号、更不改写 _index.json。
+    target = None
+    try:
+        from scheduler import calendar as cal
+        target = cal.expected_eod_date().isoformat()
+    except Exception as e:                    # noqa: BLE001
+        print(f"  [warn] 交易日历不可用（{type(e).__name__}: {e}），跳过新鲜度守卫")
+    if target and (not as_of or as_of < target):
+        print(f"[FAIL] 沪深300 基准末根 {as_of or '缺失'} 落后于交易日历目标 {target}："
+              f"当日日K未落定，跳过本次成分股重算，保留旧快照（不改写 _index.json）；"
+              f"落定后重跑 fetch_members --all 与 build_focus_pool")
+        return 2
+
     index = {}
     idx_path = os.path.join(MEMBERS, "_index.json")
     if os.path.exists(idx_path):
@@ -239,7 +282,6 @@ def main():
         except Exception:
             index = {}
 
-    as_of = max(bench) if bench else None
     t0 = time.time()
     ok = 0
     for n, code in enumerate(targets, 1):
@@ -270,4 +312,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

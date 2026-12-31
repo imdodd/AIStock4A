@@ -940,6 +940,9 @@
   :is(:has(> tbody#watchTable),:has(> tbody#signalTable),:has(> tbody#memberTable),
       :has(> tbody#mvTable),:has(> tbody#holdingTable),:has(> tbody#realizedTable),
       :has(> tbody#radarTable)) td{white-space:nowrap;overflow:visible;text-overflow:clip}
+  /* 板块K线停更时「今日」列显示末日涨跌，灰字标出实际日期，避免旧涨幅霸榜误导 */
+  #sectorTable td.stale-chg{color:var(--muted)!important}
+  #sectorTable .stale-date{display:inline-block;margin-left:4px;font-size:10px;opacity:.75}
   /* 名称列需同时容纳股票名与主板/科创等徽标，信号/细分态徽标列也不得折行 */
   #signalTable td:nth-child(2),#signalTable th:nth-child(2),
   #memberTable td:nth-child(2),#memberTable th:nth-child(2),
@@ -2712,7 +2715,7 @@
           <div class="chips" id="subFilter"></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th class="sortable" data-sort="name">行业<span class="sort-ind"></span></th><th class="sortable" data-sort="stage">阶段<span class="sort-ind"></span></th><th class="num sortable" data-sort="changed">切换日<span class="sort-ind"></span></th><th class="num sortable" data-sort="chg">今日<span class="sort-ind"></span></th><th class="num sortable" data-sort="rs60">RS60<span class="sort-ind"></span></th><th class="num sortable" data-sort="slope_5w">年线斜率<span class="sort-ind"></span></th><th>成分股</th></tr></thead>
+              <thead><tr><th class="sortable" data-sort="name">行业<span class="sort-ind"></span></th><th class="sortable" data-sort="stage">阶段<span class="sort-ind"></span></th><th class="num sortable" data-sort="changed">切换日<span class="sort-ind"></span></th><th class="num sortable" data-sort="chg" title="板块K线末根当日涨跌幅；停更板块会灰字标注实际日期">今日<span class="sort-ind"></span></th><th class="num sortable" data-sort="rs60">RS60<span class="sort-ind"></span></th><th class="num sortable" data-sort="slope_5w">年线斜率<span class="sort-ind"></span></th><th>成分股</th></tr></thead>
               <tbody id="sectorTable"></tbody>
             </table>
           </div>
@@ -5143,11 +5146,18 @@
   function sectorRows() {
     const dir = S.sectorOrder === 'asc' ? 1 : -1;
     const key = S.sectorSort || 'changed';
+    const mdate = (S.market && S.market.date) || '';
     return S.sectors
       .filter(s => (S.sectorFilter === 'all' || String(s.stage) === S.sectorFilter)
         && (S.subFilter === 'all' || s.sub === S.subFilter))
       .slice()
       .sort((a, b) => {
+        // 按「今日」降序时，停更板块的末日涨跌不得混进当日榜首，一律沉底
+        if (key === 'chg' && dir < 0 && mdate) {
+          const sa = !!(a.chg_date && a.chg_date < mdate);
+          const sb = !!(b.chg_date && b.chg_date < mdate);
+          if (sa !== sb) return sa ? 1 : -1;
+        }
         const va = key === 'name' ? a.name : a[key];
         const vb = key === 'name' ? b.name : b[key];
         const na = va == null || va === '', nb = vb == null || vb === '';
@@ -5188,18 +5198,24 @@
     $$('#subFilter button').forEach(b => b.addEventListener('click', () => { S.subFilter = b.dataset.f; renderSectorTab(true); }));
 
     let rows = sectorRows();
+    const mdate = (S.market && S.market.date) || '';
+    const staleCount = rows.filter(s => s.chg_date && mdate && s.chg_date < mdate).length;
     if (!rows.length) { $('#sectorTable').innerHTML = '<tr><td colspan="7" class="empty">无匹配行业</td></tr>'; return; }
     $('#sectorTable').innerHTML = rows.map(s => {
       const mi = S.memberIndex[s.code];
       const btn = mi
         ? `${mi.total} 只 · S${mi.sector_stage} ${mi.dist && mi.dist[String(mi.sector_stage)] || 0} 只`
         : '查看 →';
+      const stale = !!(s.chg_date && mdate && s.chg_date < mdate);
+      const chgCell = stale
+        ? `<td class="num stale-chg" title="${s.chg_date} 涨跌幅（板块K线滞后，非今日）">${pct(s.chg)}<span class="stale-date">${s.chg_date.slice(5)}</span></td>`
+        : `<td class="num ${upDown(s.chg)}"${s.chg_date ? ` title="${s.chg_date}"` : ''}>${pct(s.chg)}</td>`;
       return `
       <tr data-code="${s.code}" class="${s.code === S.sectorCode ? 'selected' : ''}">
         <td><span class="spot" data-drill="${s.code}" title="查看该行业成分股">${s.name}</span></td>
         <td>${badge(s.stage, s.sub, s.sub_confirmed)}</td>
         <td class="num" style="color:var(--muted)" title="${s.changed && s.changed_from && s.changed_from !== s.sub_confirmed ? '切换自 ' + s.changed_from : ''}">${s.changed || '—'}</td>
-        <td class="num ${upDown(s.chg)}">${pct(s.chg)}</td>
+        ${chgCell}
         <td class="num ${upDown(s.rs60)}">${fmt(s.rs60, 1)}</td>
         <td class="num ${upDown(s.slope_5w)}">${pct(s.slope_5w)}</td>
         <td><button class="mini-btn" data-drill="${s.code}">${btn}</button></td>
@@ -5216,7 +5232,9 @@
       ev.stopPropagation();
       openSectorMembers(el.dataset.drill);
     }));
-    $('#sectorHint').textContent = `共 ${S.sectors.length} 个 · 有历史K线 ${S.sectors.filter(s => s.has_chart).length} 个 · 点表头排序 · 点行业名进入成分股`;
+    $('#sectorHint').textContent = `共 ${S.sectors.length} 个 · 有历史K线 ${S.sectors.filter(s => s.has_chart).length} 个`
+      + (staleCount ? ` · ${staleCount} 个板块K线滞后（灰字为末日涨跌）` : '')
+      + ' · 点表头排序 · 点行业名进入成分股';
   }
 
   // ---- 资金流行业 → 本地板块：口径说明 + 该行业真实成分股详情 ----

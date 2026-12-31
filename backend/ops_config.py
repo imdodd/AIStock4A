@@ -59,6 +59,8 @@ SWITCHES: dict[str, tuple[str, str]] = {
     "ASTOCK_CALENDAR": ("", "自定义节假日文件（空=用周末规则）"),
     "HOST": ("127.0.0.1", "监听地址；不要改成 0.0.0.0 暴露公网"),
     "PORT": ("8100", "监听端口"),
+    "ASTOCK_API_DOCS": ("0", "1 = 开启 /docs、/redoc、/openapi.json（生产默认关闭）"),
+    "ASTOCK_CANONICAL_HOST": ("www.aistock4a.online", "规范域名：裸域访问自动 301 到它，留空关闭"),
 }
 
 # 密钥项：只输出「已配/未配 + 来源 + 用途」，绝不输出值
