@@ -31,6 +31,15 @@ def _flag(name: str, default: bool) -> bool:
     return v in ("1", "true", "yes", "on")
 
 
+def _eod_gate_state() -> dict:
+    """EOD 门口探测状态（供 /api/jobs/status 展示；异常不影响调度状态接口）。"""
+    try:
+        from . import eod_gate
+        return eod_gate.load_state()
+    except Exception:                              # noqa: BLE001
+        return {}
+
+
 def _int_env(name: str, default: int, minimum: int) -> int:
     try:
         return max(minimum, int((os.environ.get(name) or "").strip() or default))
@@ -131,16 +140,25 @@ class Scheduler:
                                                      "job_type": job["job_type"]})
             return {"ok": False, "error": "未注册的 job_type", "job": job_id}
         ctx: dict[str, Any] = {"dry_run": self.dry_run, "repo": self.repo,
-                               "trade_date": key, "now": now.isoformat()}
+                               "trade_date": key, "now": now.isoformat(),
+                               "manual": bool(reset)}
         try:
             result = handler(job.get("params") or {}, ctx)
             failed = bool(result.get("error")) or (
                 isinstance(result.get("returncode"), int) and result["returncode"] != 0)
-            status = "error" if failed else "ok"
+            if result.get("waiting") and not result.get("error"):
+                # 门口等待 / 数据未齐（含 ①⑥ exit 3 的覆盖等待）：不是成功也不是失败。
+                # 不记 ok 才能让下个 5 分钟时段重入；不记 error 才不会触发
+                # 失败冷却/告警；前端运行记录显示 waiting。
+                status = "waiting"
+            elif failed:
+                status = "error"
+            else:
+                status = "ok"
         except Exception as e:
             result, status = {"error": f"{type(e).__name__}: {e}"}, "error"
         self.state.finish(job_id, key, status, result)
-        return {"ok": status == "ok", "status": status, "job": job_id,
+        return {"ok": status != "error", "status": status, "job": job_id,
                 "key": key, "result": result}
 
     # ------------------------------------------------------------ 注册 / 生命周期
@@ -366,6 +384,8 @@ class Scheduler:
         for jid in todo:
             try:
                 r = self._run(jid, trade_date=day)
+                if r.get("status") == "waiting":
+                    continue                      # 门口等待，不算成功也不算失败
                 if r.get("ok") and not r.get("skipped"):
                     done.append(jid)
                 elif not r.get("ok"):
@@ -445,6 +465,7 @@ class Scheduler:
             "dry_run": self.dry_run, "catchup": self.catchup,
             "trading_days_only": self.trading_days_only,
             "calendar": cal.describe(),
+            "eod_gate": _eod_gate_state(),
             "fixed_jobs": len(FIXED_JOBS),
             "custom_jobs": len(self.state.list_defs()),
             "registered": len(jobs),

@@ -37,8 +37,11 @@ def log(msg, fh=None):
         fh.flush()
 
 
-def run(cmd: list[str], fh, title: str) -> bool:
-    """执行子任务：实时透传输出，同时写入 EOD 日志。
+def run_rc(cmd: list[str], fh, title: str) -> int:
+    """执行子任务：实时透传输出，同时写入 EOD 日志，返回真实退出码。
+
+    退出码 3 有特殊含义（由 ①/⑥ 返回）：逐只覆盖率未达 100%，属于「数据未齐、
+    等下次重试」而不是异常失败。调用方据此整批停手并返回 3 给调度器。
 
     以前用 capture_output=True 攒完再一次性打印，⑥ 全量跑 20 分钟时终端看起来
     像卡死（其实子进程正在刷 [n/124]）。现在逐行透传，进度实时可见。
@@ -80,10 +83,16 @@ def run(cmd: list[str], fh, title: str) -> bool:
             print("   ! " + line, flush=True)
             fh.write("   ! " + line + "\n")
         fh.flush()
-        log(f"[FAIL] {title} 失败（exit {rc}，{time.time() - t:.1f}s）", fh)
-        return False
+        hint = "（数据未齐，等待重试）" if rc == 3 else ""
+        log(f"[FAIL] {title} 失败（exit {rc}{hint}，{time.time() - t:.1f}s）", fh)
+        return rc
     log(f"[OK] {title} 完成（{time.time() - t:.1f}s）", fh)
-    return True
+    return 0
+
+
+def run(cmd: list[str], fh, title: str) -> bool:
+    """执行子任务并返回是否成功（0 → True）。需要区分 exit 3 的调用方用 run_rc。"""
+    return run_rc(cmd, fh, title) == 0
 
 
 def build_alerts() -> dict:
@@ -181,15 +190,27 @@ def main(argv=None) -> int:
         cmd = [sys.executable, "-m", "jobs.fetch_daily"]
         if force_fetch:
             cmd.append("--force")
-        fetch_ok = run(cmd, fh, "① 抓取行情与情绪")
-        if not fetch_ok:
+        fetch_rc = run_rc(cmd, fh, "① 抓取行情与情绪")
+        if fetch_rc == 3:
+            # 2027-01-01 逐只覆盖率口径：剔除全天停牌后仍有股票末根停在 T-1，
+            # 整批停手（不建快照、不跑 ⑥⑦⑩），给调度器返回 3=数据未齐，等下次重试。
+            log("[WAIT] ① 股票池逐只覆盖未达 100%（剔除全天停牌后仍有股票停在 T-1）；"
+                "整批停手，等下次 5 分钟重试", fh)
+            fh.close()
+            return 3
+        if fetch_rc != 0:
             # 2026-12-30 事故：15:30 腾讯指数日 K 尚未落定，① 失败后无任何
             # 自动补跑，⑧ 又用旧快照覆盖 T-1 盈亏，T 日整天空白。盘后上游
             # 落定有滞后，等 90s 幂等重抓一次（已最新自动跳过，只补缺口），
             # 仍失败则由 ⑧ 的快照日期守卫兜住，绝不覆盖历史。不新增调度位。
             log("  抓取失败，等待 90s 后延迟重抓一次 …", fh)
             time.sleep(90)
-            fetch_ok = run(cmd, fh, "①-retry 抓取行情与情绪（延迟重抓）")
+            fetch_rc = run_rc(cmd, fh, "①-retry 抓取行情与情绪（延迟重抓）")
+            if fetch_rc == 3:
+                log("[WAIT] ①-retry 后逐只覆盖仍未达 100%；整批停手，等下次 5 分钟重试", fh)
+                fh.close()
+                return 3
+        fetch_ok = fetch_rc == 0
         if not fetch_ok:
             log("  抓取仍未成功，继续用本地数据构建快照；⑧ 将校验快照日期，滞后则拒绝记账", fh)
 
@@ -255,7 +276,16 @@ def main(argv=None) -> int:
         cmd = [sys.executable, "-m", "jobs.fetch_members", "--all"]
         if force_members:
             cmd.append("--force")
-        members_ok = run(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
+        members_rc = run_rc(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
+        if members_rc == 3:
+            # 逐只覆盖未达 100%（剔除全天停牌后仍有成员停在 T-1）：整批停手。
+            # 旧结果全部保留（⑥ 未达标行业不会写覆盖达标快照，⑦ 不会跑），
+            # 返回 3=数据未齐，交下一次 5 分钟重试或 focus_retry 补跑。
+            log("[WAIT] ⑥ 成分股逐只覆盖未达 100%（剔除全天停牌后仍有成员末根停在 T-1）；"
+                "整批停手：跳过 ⑦/⑦b/⑧b/⑩ 及后续步骤，保留旧结果，等下次重试", fh)
+            fh.close()
+            return 3
+        members_ok = members_rc == 0
         if not members_ok:
             # 2026-12-30 / 12-31 连续两日事故：15:30 指数当日日K未落定，⑥ 的
             # as_of 锚点停在 T-1，124 行业全部 [cached] 跳过，⑦ 却照常用 T-1

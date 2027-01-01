@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from typing import Callable
 
 import data_paths
@@ -138,6 +139,33 @@ def _guard(ctx: dict, label: str, extra: dict | None = None) -> dict | None:
     return {"dry_run": True, "would_run": label, **(extra or {})}
 
 
+def _downstream_eod_gate(params: dict, ctx: dict,
+                         default_not_before: str) -> dict | None:
+    """下游任务时序对齐：当日 EOD 未完成时返回 waiting，由调度 5 分钟后重试。
+
+    EOD 现在在门口等指数日 K 落定（可能晚到 16:30+），下游固定时刻任务
+    若照常开跑就会读到 T-1 快照。这里让依赖 EOD 产物的任务在 EOD 未完成
+    前返回 waiting（不写业务数据、不算失败），EOD 完成后下个 5 分钟时段
+    自动补跑；EOD 完成（或非交易日/离线）后返回 None 正常执行。
+    """
+    if ctx.get("dry_run", True):
+        return None
+    from scheduler import eod_gate
+    now = eod_gate._now()
+    not_before = str(params.get("not_before") or default_not_before)
+    if now.time() < eod_gate.parse_hhmm(not_before):
+        return {"waiting": True, "reason": "before_window", "not_before": not_before}
+    day = str(ctx.get("trade_date") or "")[:10] or \
+        eod_gate.cal.expected_eod_date().isoformat()
+    if eod_gate.is_done(day):
+        return None
+    st = eod_gate.load_state()
+    return {"waiting": True, "reason": "eod_not_done", "target": day,
+            "eod_gate": {k: st.get(k) for k in
+                         ("status", "attempts", "runs", "deadline",
+                          "last_probe_at", "last_index_date") if k in st}}
+
+
 def h_noop(params: dict, ctx: dict) -> dict:
     return _guard(ctx, "noop") or {"ok": True, "echo": params}
 
@@ -186,16 +214,8 @@ def pregen_chain(params: dict, ctx: dict) -> dict:
             "stdout_tail": (r.get("stdout_tail") or "")[-400:]}
 
 
-def h_eod(params: dict, ctx: dict) -> dict:
-    g = _guard(ctx, "jobs.eod", {"items": len(work_items(repo=ctx.get("repo")))})
-    if g:
-        return g                              # dry-run 分录保持原样，验收断言不受影响
-    args = list(params.get("args") or [])
-    if params.get("skip_fetch") and "--skip-fetch" not in args:
-        # 显式要求跳过抓取时（离线重建快照）才加；默认必须是完整管道。
-        # 以前无参数时强制 --skip-fetch，导致调度器每天「准时」跑完却一条新
-        # 行情都没抓，页面永远停在昨天——这是最隐蔽的假成功。
-        args.append("--skip-fetch")
+def _run_eod_job(args: list[str], params: dict, ctx: dict) -> dict:
+    """真正执行完整 EOD 子进程，并在成功后搭车做 ETF 快照 / pregen。"""
     # 全管道（抓数 + 快照 + 成分股 + 关注池 + 研究档案）正常 8~20 分钟，
     # 首次或成分股缓存失效时更久；沿用 900 秒会把正在干活的子进程杀掉。
     result = _subprocess("jobs.eod", args, {**ctx, "timeout": int(
@@ -223,6 +243,80 @@ def h_eod(params: dict, ctx: dict) -> dict:
     return result
 
 
+def h_eod(params: dict, ctx: dict) -> dict:
+    g = _guard(ctx, "jobs.eod", {"items": len(work_items(repo=ctx.get("repo")))})
+    if g:
+        return g                              # dry-run 分录保持原样，验收断言不受影响
+    args = list(params.get("args") or [])
+    if params.get("skip_fetch") and "--skip-fetch" not in args:
+        # 显式要求跳过抓取时（离线重建快照）才加；默认必须是完整管道。
+        # 以前无参数时强制 --skip-fetch，导致调度器每天「准时」跑完却一条新
+        # 行情都没抓，页面永远停在昨天——这是最隐蔽的假成功。
+        args.append("--skip-fetch")
+    if "--skip-fetch" in args or params.get("skip_gate"):
+        # 离线重建不碰行情源，无需门口探测与状态机。
+        return _run_eod_job(args, params, ctx)
+
+    # 门口探测：15:30 起每 5 分钟（eod_close cron）探测一次沪深300 当日日 K，
+    # 未落定则本次跳过（waiting，不记成功/失败、不触发失败告警），直到
+    # 末根 == 交易日历目标日才跑完整 EOD；超过截止时刻或重试上限则告警停手。
+    from scheduler import eod_gate
+    day = str(ctx.get("trade_date") or "")[:10] \
+        or eod_gate.cal.expected_eod_date().isoformat()
+    decision = eod_gate.evaluate(params, day, manual=bool(ctx.get("manual")))
+    if decision.get("waiting"):
+        return decision
+    if decision.get("error"):
+        return decision
+
+    # 与 focus_retry 共用一把文件锁：EOD 运行期间不让补跑链并发重入 ⑥。
+    lock = eod_gate.acquire_lock()
+    if lock is None:
+        return {"waiting": True, "reason": "eod_lock_busy", "target": day}
+    try:
+        eod_gate.mark_running(day)
+        result = _run_eod_job(args, params, ctx)
+        rc = result.get("returncode")
+        if isinstance(rc, int) and rc == 0 and not result.get("error"):
+            eod_gate.mark_done(day, result)
+        elif rc == 3 and not result.get("error"):
+            # 逐只覆盖未达 100%（①/⑥ 返回 3）：EOD 内部已整批停手、旧结果保留；
+            # 这里回 waiting 等下次 5 分钟重试，不计失败次数也不告警。
+            try:
+                from jobs import coverage as _cov
+                pc, mc = _cov.load_pool(), _cov.load_market()
+                cov_brief = {}
+                if pc:
+                    cov_brief["pool"] = {k: pc.get(k) for k in (
+                        "date", "ok", "ratio", "eligible", "on_target", "suspended_count",
+                        "skipped_count", "suspend_ok")}
+                    cov_brief["pool"]["missing"] = (pc.get("missing") or [])[:20]
+                    if pc.get("skipped"):
+                        cov_brief["pool"]["skipped"] = (pc.get("skipped") or [])[:20]
+                if mc:
+                    cov_brief["market"] = {k: mc.get(k) for k in (
+                        "date", "ok", "ratio", "stocks_eligible", "stocks_on_target",
+                        "stocks_missing_count", "stocks_skipped_count",
+                        "sectors_missing", "suspend_ok")}
+                    if isinstance(cov_brief["market"].get("sectors_missing"), list):
+                        cov_brief["market"]["sectors_missing"] = \
+                            cov_brief["market"]["sectors_missing"][:20]
+                if cov_brief:
+                    result["coverage"] = cov_brief
+            except Exception:                # noqa: BLE001 状态摘要失败不影响主流程
+                pass
+            eod_gate.mark_waiting(day, result)
+            result["waiting"] = True
+            result["reason"] = "coverage_not_ready"
+        else:
+            eod_gate.mark_error(day, result)
+            eod_gate.after_run_error(day, params)
+        result["target"] = day
+        return result
+    finally:
+        eod_gate.release_lock(lock)
+
+
 def h_sector_kline_retry(params: dict, ctx: dict) -> dict:
     """板块日 K 延迟补跑：捡回 EOD 15:30 因临时网络故障漏掉的增量。
 
@@ -243,11 +337,20 @@ def h_sector_kline_retry(params: dict, ctx: dict) -> dict:
     tail = (result.get("stdout_tail") or "")
     wrote = ("本次补齐" in tail) or ("写入" in tail and "klines.json 未改动" not in tail)
     if result.get("returncode") == 0 and wrote:
-        try:
-            result["snapshot"] = _subprocess("jobs.build_snapshot", [],
-                                             {**ctx, "timeout": 600})
-        except Exception as e:                # noqa: BLE001 补数成功不许被快照拖垮
-            result["snapshot"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:140]}
+        # 下游时序对齐：EOD 门口还在等指数 / 正在跑时不要并发重建快照，
+        # 板块 K 线已落盘，由 EOD 稍后的 ② build_snapshot 统一读取。
+        from scheduler import eod_gate
+        _day = str(ctx.get("trade_date") or "")[:10] or \
+            eod_gate.cal.expected_eod_date().isoformat()
+        if eod_gate.is_pending(_day):
+            result["snapshot"] = {"skipped": "eod_gate_pending",
+                                  "reason": "EOD 尚未落定，快照由 EOD 统一重建"}
+        else:
+            try:
+                result["snapshot"] = _subprocess("jobs.build_snapshot", [],
+                                                 {**ctx, "timeout": 600})
+            except Exception as e:            # noqa: BLE001 补数成功不许被快照拖垮
+                result["snapshot"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:140]}
     return result
 
 
@@ -391,7 +494,10 @@ def h_dragon(params: dict, ctx: dict) -> dict:
         slot = str(params.get("slot") or "open")
         return _subprocess("jobs.dragon_intraday", ["--slot", slot],
                            {**ctx, "timeout": int(params.get("timeout") or 300)})
-    # daily
+    # daily：依赖 EOD 当日快照与情绪，EOD 未完成时等（5 分钟轮询重试）。
+    hold = _downstream_eod_gate(params, ctx, "15:45")
+    if hold:
+        return hold
     return _subprocess("jobs.dragon_daily", [],
                        {**ctx, "timeout": int(params.get("timeout") or 600)})
 
@@ -448,6 +554,10 @@ def h_flow_radar(params: dict, ctx: dict) -> dict:
     g = _guard(ctx, "flow_radar", {})
     if g:
         return g
+    # 下游时序对齐：资金雷达读当日板块快照/资金流，EOD 未完成时等。
+    hold = _downstream_eod_gate(params, ctx, "16:05")
+    if hold:
+        return hold
     args = []
     if params.get("offline"):
         args.append("--offline")
@@ -541,11 +651,12 @@ def h_focus_retry(params: dict, ctx: dict) -> dict:
       · 未到 → fetch_daily(增量) → fetch_members --all → build_focus_pool
                → send_daily_notify；任一步未落定即停手，等下一时段再试。
     用 slot 去重（每个时段一次）且 catchup=False，避免重启补跑误触发。
+    EOD 门口探测仍在等待/运行（eod_gate 状态 waiting/ready/running）时直接跳过，
+    交给 EOD 自己跑完 ①⑥⑦⑩；本任务只做 EOD 失败或超限后的兜底。
     """
     if ctx.get("dry_run", True):
         return {"dry_run": True, "would_run": "focus_retry"}
     from scheduler import calendar as cal
-    from scheduler.state import _pid_alive
     target = cal.expected_eod_date().isoformat()
     snap = os.path.join(data_paths.DATA_DIR, "snapshot")
     fp = os.path.join(snap, "focus_pool.json")
@@ -557,33 +668,46 @@ def h_focus_retry(params: dict, ctx: dict) -> dict:
         except (OSError, ValueError):
             return ""
 
+    def _cov_ok() -> tuple[bool, dict]:
+        """逐只覆盖是否达标：优先 focus_pool.meta.coverage，其次 members/_coverage.json。
+
+        两者都没有（升级前的旧池 / 测试夹具）时返回 True，退回只看 signals_as_of。
+        """
+        try:
+            with open(fp, encoding="utf-8") as f:
+                meta = (json.load(f) or {}).get("meta") or {}
+            cov = meta.get("coverage")
+            if isinstance(cov, dict) and cov.get("ok") is not None:
+                return bool(cov.get("ok")), cov
+        except (OSError, ValueError):
+            pass
+        try:
+            with open(os.path.join(snap, "members", "_coverage.json"), encoding="utf-8") as f:
+                cov = json.load(f) or {}
+            if str(cov.get("date") or "")[:10] == target:
+                return bool(cov.get("ok")), cov
+        except (OSError, ValueError):
+            pass
+        return True, {}
+
     sig = _sig_as_of()
-    if sig >= target:
+    cov_ok, cov_info = _cov_ok()
+    if sig >= target and cov_ok:
         return {"ok": True, "skipped": "fresh", "signals_as_of": sig, "target": target}
 
-    # 防重入：上一时段的 ⑥ 全量在限流下可能跑 20+ 分钟，不能让下一时段重叠并发。
-    lock = os.path.join(data_paths.DATA_DIR, "logs", "focus_retry.lock")
-    os.makedirs(os.path.dirname(lock), exist_ok=True)
-    locked = True
-    for _ in range(2):
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
-            locked = False
-            break
-        except FileExistsError:
-            try:
-                old_pid = int(open(lock, encoding="utf-8").read().strip() or 0)
-            except (OSError, ValueError):
-                old_pid = 0
-            if old_pid and _pid_alive(old_pid):
-                return {"ok": True, "skipped": "locked", "pid": old_pid, "target": target}
-            try:
-                os.remove(lock)             # 残留死锁：接管
-            except OSError:
-                return {"ok": True, "skipped": "locked", "target": target}
-    if locked:
+    # 与 EOD 门口状态对齐：EOD 还在门口等指数（waiting）或正在运行（running）时
+    # 不抢跑，落定后 EOD 自己会跑完 ①⑥⑦⑩。这里只做 EOD 失败/超限后的兜底。
+    from scheduler import eod_gate
+    st = eod_gate.load_state()
+    if str(st.get("trade_date") or "")[:10] == target and st.get("status") in (
+            "waiting", "ready", "running"):
+        return {"ok": True, "skipped": "eod_gate_pending", "target": target,
+                "eod_gate_status": st.get("status")}
+
+    # 与 EOD 共用一把文件锁：上一时段/并发的 ⑥ 全量在限流下可能跑 20+ 分钟，
+    # 不能让下一时段或 EOD 与补跑重叠并发。
+    lock = eod_gate.acquire_lock()
+    if lock is None:
         return {"ok": True, "skipped": "locked", "target": target}
 
     steps: list[dict] = []
@@ -606,16 +730,18 @@ def h_focus_retry(params: dict, ctx: dict) -> dict:
         if new_sig < target:
             return {"ok": False, "waiting": True, "target": target, "signals_as_of": new_sig,
                     "reason": "汇总后 signals_as_of 仍未到目标日", "steps": steps}
+        cov2_ok, cov2 = _cov_ok()
+        if not cov2_ok:
+            return {"ok": False, "waiting": True, "target": target, "signals_as_of": new_sig,
+                    "reason": "逐只覆盖率未达标（个别股票仍停在 T-1）", "coverage": cov2,
+                    "steps": steps}
         r10 = _subprocess("jobs.send_daily_notify", [], {**ctx, "timeout": 300})
         steps.append({"step": "send_daily_notify", **r10})
         ok = r10.get("returncode") == 0
         return {"ok": ok, "target": target, "signals_as_of": new_sig, "steps": steps,
                 **({} if ok else {"reason": "盘后推送失败"})}
     finally:
-        try:
-            os.remove(lock)
-        except OSError:
-            pass
+        eod_gate.release_lock(lock)
 
 
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
@@ -647,8 +773,16 @@ FIXED_JOBS: tuple[dict, ...] = (
     # 解释，结果 builtin 下周五漏跑、周日空跑（已被交易日过滤吞掉，表现为
     # 每周少一天数据且不报错）。现已统一：本文件/接口/文档只用标准口径，
     # APScheduler 后端在 backends.crontab_to_apscheduler 里做一次映射。
-    {"id": "eod_close", "job_type": "eod", "cron": "30 15 * * 1-5",
-     "params": {}, "note": "盘后 EOD 管道（15:30 收盘后留 30 分钟给数据源落定；交易日过滤由 core 执行）"},
+    # 15:30 起每 5 分钟「门口探测」一次：先实时查沪深300 当日日 K 末根，
+    # 未到交易日历目标日（指数日 K 常晚到 15:45~16:22）就本次跳过，5 分钟后再试；
+    # 末根 == 目标日才跑完整 EOD（h_eod 内做状态机：waiting / running / done /
+    # error / exhausted），截止 20:30 仍未落定或完整 EOD 连败 3 次 → 告警并停手。
+    # dedupe=trade_day：同一交易日只占 job_runs 一行，waiting 状态允许下个时段
+    # 重入（try_start 只锁 running/ok），done 后各时段秒退，不产生大量运行记录。
+    {"id": "eod_close", "job_type": "eod", "cron": "*/5 15-20 * * 1-5",
+     "params": {"start": "15:30", "deadline": "20:30", "max_runs": 3},
+     "dedupe": "trade_day",
+     "note": "盘后 EOD 管道：15:30 起门口探测指数日K，未落定每5分钟重试，落定后跑全量；20:30 上限并告警"},
     # 板块日 K 延迟补跑：EOD 15:30 的板块 K 线补齐若遇临时 DNS/SSL 故障会整批失败，
     # 脚本原子写保护会让 klines.json 停在旧日。18:30 再跑一次增量补齐，脚本幂等
     # （已最新板块跳过），无需额外网络预算即可自动捡回断档。
@@ -695,9 +829,13 @@ FIXED_JOBS: tuple[dict, ...] = (
      "params": {}, "note": "事件维度兜底巡检（在 EOD 完成后）"},
     # 擒龙：盘后建池+验证排在 EOD（15:30 起约 8 分钟）与事件巡检之后。
     # 盘中三个时点只走腾讯快照，零东财请求；交易日过滤由 core 默认执行。
-    {"id": "dragon_daily", "job_type": "dragon", "cron": "45 15 * * 1-5",
-     "params": {"mode": "daily"},
-     "note": "擒龙盘后：闸门二验证上一交易日潜龙 + 闸门一建今日潜龙池（东财涨停池单次缓存）"},
+    # 下游时序对齐：EOD 门口等指数可能晚到 16:30+，本任务不再死钉在 15:45，
+    # 改为 15:45 起每 5 分钟轮询（dedupe=trade_day 只占一行），
+    # h_dragon 先查 eod_gate.is_done，EOD 未完成返回 waiting，完成后自动补跑。
+    # 盘中三个时点（open/mid/close）不受影响，仍走 intraday 分支。
+    {"id": "dragon_daily", "job_type": "dragon", "cron": "*/5 15-20 * * 1-5",
+     "params": {"mode": "daily", "not_before": "15:45"},
+     "note": "擒龙盘后：闸门二验证上一交易日潜龙 + 闸门一建今日潜龙池（等 EOD 完成后跑）"},
     {"id": "dragon_open", "job_type": "dragon", "cron": "35 9 * * 1-5",
      "params": {"mode": "intraday", "slot": "open"},
      "note": "擒龙盘中 09:35：腾讯快照查潜龙开盘晋级/破板（零东财请求）"},
@@ -720,8 +858,12 @@ FIXED_JOBS: tuple[dict, ...] = (
      "note": "买点评测（异动模块）：15:58 对当日量能异动个股自动跑评测并留存日期"},
     # 资金雷达挪到 16:05：EOD 15:30、擒龙 15:45、事件巡检 15:50、
     # 异动快照 15:52 之后，确保强势股快照与资金流同日，不再 T-1。
-    {"id": "flow_radar", "job_type": "flow_radar", "cron": "5 16 * * 1-5",
-     "params": {}, "note": "板块资金雷达：资金流+强势股+资讯催化 → 每日一张因果表"},
+    # 资金雷达 16:05 起每 5 分钟轮询：h_flow_radar 先查 eod_gate.is_done，
+    # EOD 未完成返回 waiting，完成后下个 5 分钟时段自动补跑；确保强势股快照与
+    # 板块资金流同日，不再 T-1。dedupe=trade_day 只占一行。
+    {"id": "flow_radar", "job_type": "flow_radar", "cron": "*/5 15-20 * * 1-5",
+     "params": {"not_before": "16:05"},
+     "note": "板块资金雷达（16:05 起）：资金流+强势股+资讯催化 → 每日一张因果表（等 EOD 完成后跑）"},
     # 公开静态页发布：T+1 16:10 才把 T 日个股数据追加进股票永久页，
     # 保证公开页面永远是「昨天的」，会员/应用侧领先一个完整交易日。
     {"id": "site_publish", "job_type": "site_publish", "cron": "10 16 * * 1-5",

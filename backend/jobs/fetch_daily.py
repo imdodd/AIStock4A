@@ -32,6 +32,7 @@ env_loader.load_env()
 
 from config import universe
 from datasource import get_source
+from jobs import coverage
 
 from data_paths import DATA_DIR
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -135,6 +136,35 @@ def fetch_sentiment_with_retry(src, market_date: str | None, fh) -> tuple[bool, 
                 time.sleep(2)
     log("   [error] 情绪抓取未成功，保留原有 sentiment.json（快照将标记数据滞后）", fh)
     return False, None
+
+
+def _pool_coverage(store: dict, codes: list[str], market_date: str, fh,
+                   skipped: set[str] | None = None) -> dict:
+    """逐只核对股票池当日日 K 覆盖（指数由 EOD 门口单独把关，不计入本口径）。
+
+    旧链路「用日历把 market_date 推上去」之后不逐只核对：个别股票仍停在 T-1
+    也会被当成齐了。现在写 raw/coverage.json：剔除全天停牌后 100% 到目标日才放行；
+    连续 2 次未取到的长尾股（skipped）仅在 ≤EOD_SKIP_MAX 只且 ≤比例上限时跳过。
+    全天停牌按 Tushare suspend_d 剔除（盘中临停不剔），名单不可用时保守不剔。
+    """
+    stocks = [c for c in codes if c not in universe.INDEX_META
+              and not str(c).startswith(("pt", "bj"))]
+    ignore = {c for c in codes if str(c).startswith("bj")}
+    last_dates = {}
+    for c in stocks:
+        bars = store.get(c) or []
+        last_dates[c] = str(bars[-1].get("date") or "") if bars else None
+    suspended, suspend_ok = set(), True
+    if any(d is not None and (not d or d < market_date) for d in last_dates.values()):
+        suspended, suspend_ok = coverage.suspend_full_day(market_date)
+        log(f"   停牌名单（{market_date} 全天）：{len(suspended)} 只 · Tushare "
+            f"{'可用' if suspend_ok else '不可用（保守不剔除）'}", fh)
+    payload = coverage.compute(last_dates, market_date, suspended=suspended, ignore=ignore,
+                               skipped=skipped)
+    payload.update({"date": market_date, "scope": "pool", "suspend_ok": suspend_ok,
+                    "suspend_source": "tushare.suspend_d"})
+    coverage.write_pool(payload)
+    return payload
 
 
 def main(argv=None) -> int:
@@ -267,6 +297,27 @@ def main(argv=None) -> int:
                 log(f"   [warn] 未拿到：{','.join(missing[:12])}"
                     f"{' …共%d个' % len(missing) if len(missing) > 12 else ''}", fh)
 
+        # ---- 第 2 次尝试（个别长尾股别拖住整批）：首轮仍停在目标日之前的已有
+        # 历史个股（停牌/源未更新/漏返回），单独再补抓 1 次；仍缺的记入 skipped
+        # 候选，交给逐只覆盖按上限（默认 ≤20 只且 ≤2%）决定能否跳过放行。
+        pool_mode = not (args.only or args.no_pool)
+        retry_still: set[str] = set()
+        if pool_mode:
+            def _ld(c: str) -> str:
+                b = store.get(c) or []
+                return str(b[-1].get("date") or "")[:10] if b else ""
+            lag = [c for c in codes if c not in index_codes
+                   and not str(c).startswith(("pt", "bj"))
+                   and store.get(c) and _ld(c) < market_date]
+            if lag:
+                log(f"   第 2 次补抓 {len(lag)} 只未到 {market_date} 的个股……", fh)
+                got2 = src.fetch_kline(lag, limit=args.limit or INC_LIMIT)
+                new_count += merge(store, got2)
+                retry_still = {c for c in lag if _ld(c) < market_date}
+                log(f"   补抓后仍缺 {len(retry_still)} 只"
+                    + (f"：{','.join(sorted(retry_still)[:12])}"
+                       f"{' …' if len(retry_still) > 12 else ''}" if retry_still else ""), fh)
+
         # ---- 换手率增量（2026-11-28）：一次 clist 请求补当日 f8 到最新K线 ----
         # 腾讯源没有换手率字段，图表 tooltip 的换手率靠这份数据。
         # 失败只记日志、不中断 EOD；缺的那天前端会自动跳过不显示。
@@ -281,6 +332,34 @@ def main(argv=None) -> int:
         usable = sum(1 for v in store.values() if len(v) >= 276)
         log(f"③ 已写入 {KLINE_FILE}（{os.path.getsize(KLINE_FILE)/1048576:.1f} MB）"
             f" 标的 {len(store)} · 可用(≥276根) {usable} · 本次变更 {new_count}", fh)
+
+        # ---- 逐只覆盖率（2027-01-01）：剔除全天停牌后必须 100% 到目标日才放行。
+        # 不齐就整批停手 return 3（EOD 识别为「数据未齐」，等下次 5 分钟重试）。
+        if args.only or args.no_pool:
+            log("   部分抓取 / --no-pool，跳过股票池逐只覆盖率判定", fh)
+        else:
+            cov = _pool_coverage(store, codes, market_date, fh, skipped=retry_still)
+            if cov.get("skipped"):
+                log(f"   [SKIP] 连续 2 次未取到 {market_date} 日 K，按上限跳过 "
+                    f"{cov['skipped_count']} 只：{','.join(cov['skipped'][:12])}"
+                    f"（不计入分母、不参与当日信号；下轮仍会再抓）", fh)
+            if not cov["ok"]:
+                miss = cov["missing"]
+                tag = "[ALERT] " if cov.get("below_alert") else ""
+                extra = ""
+                if cov.get("skip_rejected"):
+                    lim = cov.get("skip_limits") or {}
+                    extra = (f"；连续 2 次未取到 {len(miss)} 只，超过跳过上限"
+                             f"（≤{lim.get('max_count')} 只且 ≤{lim.get('max_ratio', 0):.0%}），不放行")
+                log(f"   {tag}[FAIL] 股票池日K覆盖未齐：{cov['on_target']}/{cov['eligible']}"
+                    f"（全天停牌剔除 {len(cov['suspended'])} 只，缺 {len(miss)} 只："
+                    f"{','.join(miss[:12])}{' …' if len(miss) > 12 else ''}）"
+                    f"{'' if cov.get('suspend_ok') else '；停牌名单不可用，未剔除任何股票'}；"
+                    f"覆盖率 {cov['ratio']:.2%}，整批停手等下次重试{extra}", fh)
+                return 3
+            log(f"   逐只覆盖达标：{cov['on_target']}/{cov['eligible']} 到 {market_date}"
+                f"（全天停牌剔除 {len(cov['suspended'])} 只，无历史 {len(cov['no_history'])} 只"
+                + (f"，跳过 {cov['skipped_count']} 只" if cov.get("skipped") else "") + "）", fh)
 
         # ---- 第三步：市场情绪
         sentiment_ok = False

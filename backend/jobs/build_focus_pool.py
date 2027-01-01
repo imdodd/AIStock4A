@@ -93,18 +93,73 @@ def market_date() -> str | None:
         return None
 
 
-def members_as_of() -> str | None:
-    """members 快照里最新的信号交易日。
+def _current_sector_codes() -> set[str] | None:
+    """sectors.json 里当前有效的行业代码集合（读不到返回 None，不过滤）。"""
+    try:
+        rows = json.load(open(SNAP / "sectors.json", encoding="utf-8"))
+        codes = {str(s.get("code")) for s in rows if isinstance(s, dict) and s.get("code")}
+        return codes or None
+    except Exception:
+        return None
 
-    单行业抓取失败时会保留旧快照，所以这个日期可能落后于 market.date；
-    把它写进 meta，前端口径提示才不会把旧信号说成是今天的。
+
+def members_as_of() -> str | None:
+    """members 快照里最旧的信号交易日（保守口径）。
+
+    2027-01-01 逐只覆盖口径：以前取 max（有一个行业到 T 就算 T），个别行业
+    还停在 T-1 也会被当成「今日齐了」；现在取 min，任何一个行业没到目标日
+    都会让 signals_as_of 落后，下游守卫与 focus_retry 不会误判。
+    只统计当前 sectors.json 里的行业，忽略已下线行业的残留旧条目。
     """
     try:
         idx = json.load(open(MEMBERS / "_index.json", encoding="utf-8"))
+        cur = _current_sector_codes()
+        if cur:
+            idx = {k: v for k, v in idx.items() if k in cur}
         ds = [v.get("as_of") for v in idx.values() if isinstance(v, dict) and v.get("as_of")]
-        return max(ds) if ds else None
+        return min(ds) if ds else None
     except Exception:
         return None
+
+
+def coverage_summary(target: str | None) -> dict:
+    """当日逐只覆盖率摘要：优先 members/_coverage.json；缺失时回退 _index.json。
+
+    返回值至少含 ok / target / source；覆盖不达标时 build() 拒绝写 focus_pool.json。
+    """
+    if not target:
+        return {"ok": True, "target": None, "source": "no_calendar"}
+    try:
+        cov = json.load(open(MEMBERS / "_coverage.json", encoding="utf-8"))
+        if isinstance(cov, dict) and str(cov.get("date") or "")[:10] == target:
+            keys = ("ok", "sectors_total", "sectors_covered", "sectors_missing",
+                    "stocks_eligible", "stocks_on_target", "stocks_missing_count",
+                    "stocks_skipped_count", "ratio", "suspend_ok")
+            out = {k: cov.get(k) for k in keys if k in cov}
+            out["ok"] = bool(cov.get("ok"))
+            out["target"] = target
+            out["source"] = "members/_coverage.json"
+            return out
+    except Exception:
+        pass
+    # 回退：旧数据没有 _coverage.json 时，按「所有行业 as_of 都到 target 且没有
+    # covered=False 的行业」保守判定（min 口径，不是 max）。
+    try:
+        idx = json.load(open(MEMBERS / "_index.json", encoding="utf-8"))
+        cur = _current_sector_codes()
+        if cur:
+            idx = {k: v for k, v in idx.items() if k in cur}
+        ent = {k: v for k, v in idx.items() if isinstance(v, dict) and v.get("as_of")}
+        if not ent:
+            return {"ok": False, "target": target, "source": "members/_index.json"}
+        bad = [k for k, v in ent.items()
+               if str(v.get("as_of")) < target or v.get("covered") is False
+               or (v.get("coverage_target") and v.get("covered") is not True)]
+        return {"ok": not bad, "target": target, "source": "members/_index.json",
+                "sectors_total": len(ent), "sectors_covered": len(ent) - len(bad),
+                "sectors_missing": bad[:50]}
+    except Exception:
+        return {"ok": False, "target": target, "source": "none"}
 
 
 def related_codes() -> set[str]:
@@ -176,6 +231,10 @@ def pick(by_code: dict[str, dict], cut: str | None, related: set[str],
          buy_limit: int, sell_limit: int) -> dict:
     buys, sells = [], []
     for m in by_code.values():
+        # 当日 K 未到（连续 2 次取不到、已按上限 skipped）的股票不参与当日信号，
+        # 避免拿 T-1 的旧 K 伪装成当日候选；它们的 K 线页面照常展示。
+        if m.get("stale"):
+            continue
         sig, dt = m.get("sig"), m.get("sig_date") or ""
         if not sig or not dt or (cut and dt < cut):
             continue
@@ -347,6 +406,14 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
         raise RuntimeError(
             f"成分股信号截至 {sig_as_of or '未知'}，落后于交易日历目标 {target}；"
             f"拒绝写入 focus_pool.json（先落定日K并重跑 jobs.fetch_members --all）")
+    cov = coverage_summary(target) if target else {"ok": True, "target": None}
+    if target and not cov.get("ok"):
+        _bad = ",".join(str(x) for x in (cov.get("sectors_missing") or [])[:8])
+        raise RuntimeError(
+            f"成分股逐只覆盖未达标（{cov.get('stocks_on_target', '-')}/{cov.get('stocks_eligible', '-')}"
+            f" 到 {target}，未达标行业 {cov.get('sectors_total', '-')}-{cov.get('sectors_covered', '-')}"
+            f"{('：' + _bad) if _bad else ''}）；拒绝写入 focus_pool.json，"
+            f"等 ⑥ 逐只补齐后再汇总")
     related = related_codes()
     by_code, rows_total = collect()
     if not by_code:
@@ -411,6 +478,7 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
             "window_from": cut, "window_days": WINDOW_DAYS, "generated_at": now,
             "buy_limit": buy_limit, "buy_limit_choices": list(focus_config.CHOICES),
             "buy_ext": len(ext_items), "rules": rules,
+            "coverage": cov,
         },
         "items": items,
         "items_ext": ext_items,

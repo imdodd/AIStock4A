@@ -210,6 +210,17 @@ def _bars(rows: list[dict], date_key: str = "trade_date") -> list[dict]:
     return normalize_nodes(out)
 
 
+# ---------------------------------------------------------------- 停复牌
+def suspend_records(day: str | datetime | None) -> list[dict]:
+    """某交易日的全市场停复牌记录（suspend_d，5000 积分档实测可用）。
+
+    返回原始行：ts_code / trade_date / suspend_timing / suspend_type（S=停牌，R=复牌）。
+    suspend_timing 为空 = 全天停牌；非空 = 盘中临时停牌（当天仍有日 K）。
+    逐只覆盖率口径见 jobs/coverage.py；本函数只管取数，不做业务过滤。
+    """
+    return call("suspend_d", {"trade_date": _d8(day)})
+
+
 # ---------------------------------------------------------------- 个股
 
 def stock_bars(code: str, limit: int = 420, end: str | None = None,

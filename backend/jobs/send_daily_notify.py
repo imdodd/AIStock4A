@@ -112,11 +112,26 @@ def main(argv=None) -> int:
     # 直接跳过（不记发送去重，也不发），等 focus_retry 把 ⑥⑦ 补齐后再发。
     pool = _load_json(os.path.join(SNAP, "focus_pool.json"))
     if isinstance(pool, dict) and pool.get("items") is not None:
-        sig_as_of = str(((pool.get("meta") or {}).get("signals_as_of") or ""))[:10]
+        meta = pool.get("meta") or {}
+        sig_as_of = str(meta.get("signals_as_of") or "")[:10]
         if sig_as_of < day:
             print(f"[notify] {day} 关注池信号截至 {sig_as_of or '未知'}，尚未更新到当日；"
                   f"不发送『今日无买点』（待 ⑥⑦ 补跑完成后再发）")
             return 0
+        # 逐只覆盖口径：池子写明 coverage.ok=False（个别股票/行业仍停在 T-1）时同样拦截，
+        # 不把「覆盖未齐导致的漏选」说成「今日无买点」。旧池没有 coverage 字段时按缺省放行。
+        cov = meta.get("coverage") if isinstance(meta.get("coverage"), dict) else None
+        if cov and cov.get("ok") is False:
+            print(f"[notify] {day} 关注池逐只覆盖未达标"
+                  f"（{cov.get('stocks_on_target', '-')}/{cov.get('stocks_eligible', '-')}，"
+                  f"未达标行业 {len(cov.get('sectors_missing') or [])} 个）；"
+                  f"不发送『今日无买点』（待 ⑥⑦ 逐只补齐后再发）")
+            return 0
+        # 少数长尾股连续 2 次取不到当日 K：已按上限 skipped，正常发送，
+        # 但日志里写明数量，避免把「跳过的票没进买点」误当成算法漏选。
+        if cov and cov.get("stocks_skipped_count"):
+            print(f"[notify] 今日有 {cov.get('stocks_skipped_count')} 只个股数据未齐已跳过"
+                  f"（不参与当日买点，其余个股正常）")
 
     rows = buy_rows(day)
     title, html_body, text_body = mailer.render_daily(day, rows)
